@@ -2,6 +2,11 @@
 
 All notable changes are listed here.
 
+## [1.1.1] - 2026-12-14
+
+### Added
+- **Open File Button in Diff & Graph Views**: Added an **Open File** (`打开原文`) button in the working-tree/staged diff header (next to Refresh), on every non-deleted file header in Commit / Compare / Range / PR diffs, and in the Commit Graph inspector. Clicking it flushes any pending working-tree auto-save first and opens the actual file in Orca's native editor.
+
 ## [1.1.0] - 2026-12-14
 
 ### Added

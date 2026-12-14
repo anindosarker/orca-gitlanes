@@ -39,6 +39,7 @@
   .file-h:hover { background: var(--hover); }
   .file-h .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; user-select: text; }
   .file-h .st { font-weight: 700; font-size: 11px; width: 14px; text-align: center; }
+  .file-h .file-open { padding: 0 8px; font-size: 11.5px; flex: none; }
   .chev { transition: transform .1s; } .collapsed .chev { transform: rotate(-90deg); }
   .collapsed .file-body { display: none; }
   .note { padding: 10px 20px; color: var(--dim); }
@@ -346,7 +347,7 @@ let lastUndoPushAt = 0
 let lastUndoLine = null
 
 const I18N_ZH = {
-  'Line Blame': '逐行 Blame', 'File History': '文件历史', 'Open File': '打开文件', 'Back to HEAD': '回到 HEAD',
+  'Line Blame': '逐行 Blame', 'File History': '文件历史', 'Open File': '打开原文', 'Back to HEAD': '回到 HEAD',
   'Earlier change': '上一处修改', 'Open Commit Diff': '打开提交 Diff', 'Copy SHA': '复制 SHA', 'SHA copied.': '已复制 SHA。',
   'Filter lines or author…': '按代码或作者筛选…', 'Blame here': '查看此处 Blame', 'Open Commit': '打开提交',
   'No commits found for this file.': '未找到该文件的提交历史。', 'Loading…': '加载中…',
@@ -742,10 +743,12 @@ function fileHTML(file, i) {
   }
   const color = LETTER_COLOR[file.status] || 'inherit'
   const renamed = file.oldPath ? `${esc(file.oldPath)} → ` : ''
+  const isWork = !!(state.stub && state.stub.kind === 'work')
   return `<section class="file ${open ? '' : 'collapsed'}" id="f${i}"><div class="file-h" data-i="${i}">${chevron}` +
     `<span class="st" style="color:${color}">${esc(file.status)}</span><span class="path" title="${esc(file.path)}">${renamed}${esc(file.path)}</span>` +
     (file.added === undefined ? '' : `<span class="stat-add">+${file.added}</span>`) +
     (file.removed === undefined ? '' : `<span class="stat-del">−${file.removed}</span>`) +
+    (!isWork && file.status !== 'D' ? `<button class="btn file-open" data-act="openFile" data-path="${esc(file.path)}">${esc(tr('Open File'))}</button>` : '') +
     `</div><div class="file-body">${body}</div></section>`
 }
 
@@ -754,7 +757,10 @@ function commitHeaderHTML() {
   const body = info.message.split('\n').slice(1).join('\n').trim()
   const when = info.timestamp ? dateFmt.format(new Date(info.timestamp * 1000)) : ''
   if (info.work) {
-    return `<header><h1 class="subject">${esc(info.subject)}</h1><div class="meta"><span>${esc(tr(info.label))}</span><span class="dim">${esc(info.dir)}</span><span class="grow"></span><button class="btn" data-act="refresh">${esc(tr('Refresh'))}</button></div></header>`
+    const deleted = state.files[0] && state.files[0].status === 'D'
+    return `<header><h1 class="subject">${esc(info.subject)}</h1><div class="meta"><span>${esc(tr(info.label))}</span><span class="dim">${esc(info.dir)}</span><span class="grow"></span>` +
+      (deleted ? '' : `<button class="btn" data-act="openFile" data-path="${esc(info.dir)}">${esc(tr('Open File'))}</button>`) +
+      `<button class="btn" data-act="refresh">${esc(tr('Refresh'))}</button></div></header>`
   }
   return `<header><h1 class="subject">${esc(info.subject)}</h1>` +
     `<div class="meta"><span>${esc(info.author)}</span><span>${esc(when)}</span><span class="hash">${esc(info.short)}</span>` +
@@ -1273,6 +1279,7 @@ function graphPageHTML() {
       h += `<div class="gi-file ${selF}" data-act="graphSelectFile" data-path="${esc(f.path)}">` +
         `<span class="st" style="color:${LETTER_COLOR[f.status] || 'inherit'}">${esc(f.status)}</span>` +
         `<span class="p" title="${esc(f.path)}">${esc(f.path)}</span>${stats}` +
+        (f.status !== 'D' ? `<button class="btn" data-act="openFile" data-path="${esc(f.path)}">${esc(tr('Open File'))}</button>` : '') +
         `<button class="btn" data-act="graphFileBlame" data-path="${esc(f.path)}" data-hash="${esc(info.hash)}">Blame</button>` +
         `<button class="btn" data-act="graphOpenFileTab" data-path="${esc(f.path)}" data-hash="${esc(info.hash)}">${esc(tr('Open in Tab'))}</button></div>`
     }
@@ -1737,6 +1744,14 @@ document.addEventListener('click', async (e) => {
     if (a === 'refresh') {
       if (isWorkEditable() && state.editFile.saveState !== 'error') await flushAutoSave()
       show(state.stub); return
+    }
+    if (a === 'openFile') {
+      e.stopPropagation()
+      const filePath = act_.dataset.path
+      if (!filePath) return
+      if (isWorkEditable() && state.editFile.saveState !== 'error') await flushAutoSave()
+      orca.plugin.request('scm.open', { workspaceId: state.stub.workspaceId, path: filePath }).catch((err) => toast(errText(err), true))
+      return
     }
     if (a === 'openFullEdit') {
       if (isWorkEditable()) {

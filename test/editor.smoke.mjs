@@ -583,6 +583,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     extra: {
       'scm.diff': () => ({ text: makeDiff(), truncated: false }),
       'scm.hunks': () => ({ hunks: [] }),
+      'scm.open': () => ({ opened: true }),
       'scm.readFile': (i) => i.staged ? { editable: false, reason: 'read_only' } : { editable: true, text: disk, eol: '\n', hash: diskHash },
       'scm.writeFile': (i) => {
         if (i.staged) throw new Error('Staged or committed views are read-only.')
@@ -639,21 +640,41 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await tick(); await tick()
   check(writes.length === 3 && disk === 'completely replaced\nline two\n', 'Edit File auto-saves on blur: ' + JSON.stringify(disk))
 
-  // Staged diff MUST be strictly read-only: no contenteditable, no Edit File, no save badge, no scm.readFile/writeFile calls.
+  // Open File button in working-tree header flushes pending edit and opens the source file in Orca.
+  ta.value = 'flushed before open\n'
+  ta.dispatchEvent(new w.Event('input', { bubbles: true }))
+  await t.click('header [data-act="openFile"]')
+  check(writes.length === 4 && disk === 'flushed before open\n', 'clicking Open File flushes pending edits before opening source file')
+  const openCalls = t.calls.filter(([n]) => n === 'scm.open')
+  check(openCalls.length === 1 && openCalls[0][1].workspaceId === 'w1' && openCalls[0][1].path === 'src/a.ts', 'Open File calls scm.open with exact workspaceId and path: ' + JSON.stringify(openCalls[0]))
+
+  // Staged diff MUST be strictly read-only: no contenteditable, no Edit File, no save badge, no scm.readFile/writeFile calls,
+  // while still allowing Open File to jump to the current file in Orca.
   const stagedCallsBefore = t.calls.length
   await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'work', path: 'src/a.ts', staged: true }))
   const stagedCalls = t.calls.slice(stagedCallsBefore)
   check(d.querySelectorAll('[contenteditable]').length === 0, 'staged diff has zero editable cells')
   check(d.querySelector('[data-mode="edit"]') === null && d.querySelector('#saveBadge') === null, 'staged diff hides Edit File and save badge')
   check(!stagedCalls.some(([n]) => n === 'scm.readFile' || n === 'scm.writeFile'), 'staged diff never calls scm.readFile or scm.writeFile')
+  await t.click('header [data-act="openFile"]')
+  check(t.calls.filter(([n]) => n === 'scm.open').length === 2, 'staged diff header Open File calls scm.open')
 
-  // Commit diff MUST be strictly read-only too.
+  // Commit diff MUST be strictly read-only too, and its per-file Open File button opens the file without toggling collapse.
   const commitCallsBefore = t.calls.length
   await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, path: 'src/a.ts' }))
   const commitCalls = t.calls.slice(commitCallsBefore)
   check(d.querySelectorAll('[contenteditable]').length === 0, 'commit diff has zero editable cells')
   check(d.querySelector('[data-mode="edit"]') === null && d.querySelector('#saveBadge') === null, 'commit diff hides Edit File and save badge')
   check(!commitCalls.some(([n]) => n === 'scm.readFile' || n === 'scm.writeFile'), 'commit diff never calls scm.readFile or scm.writeFile')
+  const commitFileOpen = mount({
+    files: [{ path: 'src/a.ts', status: 'M', added: 1, removed: 0 }, { path: 'gone.ts', status: 'D', added: 0, removed: 2 }],
+    extra: { 'scm.open': () => ({ opened: true }) }
+  })
+  await commitFileOpen.open(JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, path: null }))
+  check(commitFileOpen.d.querySelector('#f0 .file-h [data-act="openFile"]') !== null, 'commit file header shows Open File for existing files')
+  check(commitFileOpen.d.querySelector('#f1 .file-h [data-act="openFile"]') === null, 'commit file header hides Open File for deleted files')
+  await commitFileOpen.click('#f0 .file-h [data-act="openFile"]')
+  check(commitFileOpen.calls.some(([n, i]) => n === 'scm.open' && i.path === 'src/a.ts') && !commitFileOpen.d.querySelector('#f0').classList.contains('collapsed'), 'clicking Open File on commit file header opens source without collapsing section')
 }
 
 console.log(errors.length ? errors.join('\n') : 'editor smoke OK')
