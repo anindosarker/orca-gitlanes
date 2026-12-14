@@ -294,6 +294,21 @@ declare module 'orca' {
     commits: { hash: string; short: string; subject: string }[]
   }
 
+  interface ScmReflogEntry {
+    hash: string
+    short: string
+    selector: string
+    action: string
+    subject: string
+    timestamp: number
+  }
+
+  interface ScmRebaseEntry {
+    hash: string
+    action: 'pick' | 'reword' | 'squash' | 'fixup' | 'drop'
+    message?: string
+  }
+
   interface PluginRequests {
     /** Where the current branch stands for pull requests: its open PR, or whether one can be created. */
     'scm.prCurrent': {
@@ -312,7 +327,7 @@ declare module 'orca' {
     /** Opens the branch's changes over `base` (all files, or one) in Orca's editor area. */
     'scm.rangeDiffOpen': { input: { workspaceId: string; base: string; head?: string; path?: string }; output: { opened: true } }
     'scm.rangeFiles': { input: { workspaceId: string; base: string; head?: string }; output: { files: ScmCommitFile[] } }
-    'scm.rangeFileDiff': { input: { workspaceId: string; base: string; head?: string; path: string }; output: { text: string; truncated: boolean } }
+    'scm.rangeFileDiff': { input: { workspaceId: string; base: string; head?: string; path: string; context?: number }; output: { text: string; truncated: boolean } }
     'scm.prCompare': { input: { workspaceId: string; base: string; head?: string }; output: ScmPrCompare }
     'scm.prDefaults': { input: { workspaceId: string; head?: string }; output: ScmPrDefaults }
     /** Pushes the branch if it needs it, then creates the pull request on GitHub. */
@@ -470,7 +485,7 @@ declare module 'orca' {
     }
     /** One file's patch within a commit. */
     'scm.commitFileDiff': {
-      input: { workspaceId: string; hash: string; path: string }
+      input: { workspaceId: string; hash: string; path: string; context?: number }
       output: { text: string; truncated: boolean }
     }
     /** Puts text on the system clipboard (the sandboxed panel cannot). */
@@ -482,7 +497,7 @@ declare module 'orca' {
     }
     /** One tracked file's diff split into hunks; empty for binary files and pure mode changes. */
     'scm.hunks': {
-      input: { workspaceId: string; path: string; staged: boolean }
+      input: { workspaceId: string; path: string; staged: boolean; context?: number }
       output: { hunks: ScmHunk[] }
     }
     /** Stages, unstages or discards one hunk. Fails with `conflict` if the hunk changed meanwhile. */
@@ -491,6 +506,7 @@ declare module 'orca' {
         workspaceId: string
         path: string
         staged: boolean
+        context?: number
         /** One hunk; `lines` narrows it to those indexes of the hunk's `lines` (a partial hunk). */
         id?: string
         lines?: number[]
@@ -509,8 +525,8 @@ declare module 'orca' {
     'scm.abort': { input: { workspaceId: string }; output: ScmStatus }
     /** Newest-first commits of the current branch; `skip` pages further back. */
     'scm.log': {
-      /** `all` walks every ref (the graph's "All" mode); otherwise HEAD and its upstream ("Auto"). */
-      input: { workspaceId: string; limit: number; skip: number; all?: boolean }
+      /** `all` walks every ref (the graph's "All" mode); `refs` restricts to explicit branches/tags; otherwise HEAD and its upstream ("Auto"). */
+      input: { workspaceId: string; limit: number; skip: number; all?: boolean; refs?: string[] }
       output: { commits: ScmCommit[]; graph: ScmGraphRow[] }
     }
     /** Message, file summary and patch of one commit. */
@@ -527,11 +543,11 @@ declare module 'orca' {
     /** Opens a comparison of two commits, or a commit and the working tree (`to` omitted), in the viewer. `HEAD` is allowed. */
     'scm.compareOpen': { input: { workspaceId: string; from: string; to?: string; fromLabel: string; toLabel: string }; output: { opened: true } }
     'scm.compareFiles': { input: { workspaceId: string; from: string; to?: string }; output: { files: ScmCommitFile[] } }
-    'scm.compareFileDiff': { input: { workspaceId: string; from: string; to?: string; path: string }; output: { text: string; truncated: boolean } }
+    'scm.compareFileDiff': { input: { workspaceId: string; from: string; to?: string; path: string; context?: number }; output: { text: string; truncated: boolean } }
     'scm.stashes': { input: { workspaceId: string }; output: { stashes: ScmStash[] } }
-    /** Stashes staged and unstaged changes, untracked files included. */
+    /** Stashes staged and unstaged changes, untracked files included (optionally scoped to `paths`). */
     'scm.stashPush': {
-      input: { workspaceId: string; message: string; mode?: 'tracked' | 'untracked' | 'staged' }
+      input: { workspaceId: string; message: string; mode?: 'tracked' | 'untracked' | 'staged'; paths?: string[] }
       output: ScmStatus
     }
     /** `pop` applies then drops; `apply` keeps the stash; `drop` deletes it unapplied. */
@@ -544,8 +560,33 @@ declare module 'orca' {
     'scm.status': { input: { workspaceId: string }; output: ScmStatus }
     /** Unified diff text of one file; `staged` picks the index-vs-HEAD side. */
     'scm.diff': {
-      input: { workspaceId: string; path: string; staged: boolean }
+      input: { workspaceId: string; path: string; staged: boolean; context?: number }
       output: { text: string; truncated: boolean }
+    }
+    /** Restores a file in the working tree to its content at `hash`. */
+    'scm.restoreFileAt': {
+      input: { workspaceId: string; hash: string; path: string }
+      output: ScmStatus
+    }
+    /** Recent git reflog entries for recovery after reset/rebase/checkout. */
+    'scm.reflog': {
+      input: { workspaceId: string; limit?: number }
+      output: { entries: ScmReflogEntry[] }
+    }
+    /** Opens the visual Interactive Rebase editor tab starting from `base` (or recent commits). */
+    'scm.rebaseOpen': {
+      input: { workspaceId: string; base?: string }
+      output: { opened: true }
+    }
+    /** Lists commits in `base..HEAD` (oldest first) for the Interactive Rebase editor. */
+    'scm.rebaseCommits': {
+      input: { workspaceId: string; base: string }
+      output: { base: string; isRoot: boolean; branch: string | null; commits: ScmHistoryItem[] }
+    }
+    /** Executes a visual interactive rebase plan (`pick` / `reword` / `squash` / `fixup` / `drop` + reordering). */
+    'scm.interactiveRebase': {
+      input: { workspaceId: string; base: string; entries: ScmRebaseEntry[] }
+      output: { status: ScmStatus; conflicts: boolean }
     }
     /** Reads a working-tree text file for inline editing in the unstaged diff view. */
     'scm.readFile': {

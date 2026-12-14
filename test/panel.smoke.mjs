@@ -641,10 +641,10 @@ check(!d.getElementById('lists').textContent.includes('y.ts'), 'collapsing a fol
 await click('[data-act="toggleView"]')
 check(d.querySelectorAll('#lists .folder').length === 0, 'back to list view')
 
-// ---- explorer: branches, remotes, tags, contributors ----
+// ---- explorer: branches, remotes, tags, contributors, reflog ----
 await click('[data-act="toggle"][data-key="explorer"]')
 const tabs = [...d.querySelectorAll('#explorer .tab')]
-check(tabs.map((t) => t.getAttribute('aria-label')).join() === 'Branches,Remotes,Tags,Contributors', 'four tabs, in order')
+check(tabs.map((t) => t.getAttribute('aria-label')).join() === 'Branches,Remotes,Tags,Contributors,Reflog', 'five tabs, in order')
 check(tabs.every((t) => t.querySelector('svg') && !t.textContent.replace(/\d/g, '').trim()), 'tabs are icons only (plus a count once loaded)')
 check(calls.some(([n]) => n === 'scm.exploreBranches'), 'opening the Explorer loads the first tab')
 const ex = () => d.getElementById('explorer').textContent
@@ -1209,6 +1209,30 @@ check(called('scm.commit', (i) => i.message === 'hello'), 'commit request')
   check(/\.file \.fname\s*\{[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*min-width:\s*0/.test(styleText), '.file .fname truncates with ellipsis and min-width:0 so hover actions stay visible')
   check(/\.file \.acts\s*\{[^}]*flex:\s*none/.test(styleText), '.file .acts is flex:none so Stage/Discard buttons never shrink off-screen')
   check(/\.cfile \.cfname\s*\{[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*min-width:\s*0/.test(styleText), '.cfile .cfname also truncates with ellipsis and min-width:0')
+
+  // P0/P1: Changes file filter, multi-select batch Stage, Explorer Reflog tab, and Interactive Rebase menu entry.
+  handlers['scm.reflog'] = () => ({ entries: [{ hash: 'a'.repeat(40), short: 'aaaaaaa', selector: 'HEAD@{0}', action: 'commit', subject: 'test reflog', timestamp: 1700000000 }] })
+  handlers['scm.rebaseOpen'] = () => ({ opened: true })
+  const fInp = d.getElementById('changesFilter')
+  check(fInp !== null, 'Changes section renders #changesFilter input')
+  fInp.value = 'new.txt'; fInp.dispatchEvent(new w.Event('input', { bubbles: true })); await tick()
+  const visibleRows = [...d.querySelectorAll('#lists .row.file[data-path]')]
+  check(visibleRows.length === 1 && visibleRows[0].dataset.path === 'new.txt', 'Changes filter narrows file list to matching path: ' + visibleRows.map((r) => r.dataset.path).join(','))
+  await click('#changesFilterClear')
+  await click('[data-act="toggleSelectMode"]')
+  const chk = d.querySelector('#lists .row.file[data-section="changes"] input.fsel')
+  check(chk !== null, 'Select files mode renders checkboxes on file rows')
+  chk.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await tick()
+  check(d.querySelector('#batchBar .batch-bar') !== null, 'selecting a file shows the batch action bar')
+  const stageBeforeBatch = calls.filter(([n]) => n === 'scm.stage').length
+  await click('[data-act="batchStage"]')
+  check(calls.filter(([n]) => n === 'scm.stage').length === stageBeforeBatch + 1, 'batch Stage calls scm.stage with selected paths')
+  await click('[data-act="toggleSelectMode"]')
+
+  // Explorer Reflog tab loads scm.reflog.
+  if (!d.querySelector('#explorer .tabs')) await click('[data-act="toggle"][data-key="explorer"]')
+  await click('[data-act="exploreTab"][data-tab="reflog"]')
+  check(called('scm.reflog') && d.querySelector('#explorer .xrow.reflog') !== null, 'Explorer Reflog tab loads and renders reflog entries')
 }
 console.log(errors.length ? errors.join('\n') : `panel smoke OK (${calls.length} requests)`)
 process.exit(errors.length ? 1 : 0)

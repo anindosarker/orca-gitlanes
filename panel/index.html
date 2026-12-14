@@ -586,6 +586,19 @@
   .sc-item:hover { background: var(--hover); }
   .sc-item .main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sc-item .sub { color: var(--dim); font-size: 11px; flex: none; white-space: nowrap; }
+
+  /* Changes filter box & multi-select batch bar. */
+  .cf-filter { display: flex; align-items: center; gap: 4px; padding: 0 10px 6px 12px; }
+  .cf-filter input { flex: 1; min-width: 0; padding: 4px 8px; font: inherit; font-size: 12px; color: inherit; background: var(--field); border: 1px solid var(--orca-input, var(--line)); border-radius: var(--r-md); outline: none; }
+  .cf-filter input:focus { border-color: var(--orca-ring); box-shadow: var(--ring-soft); }
+  .batch-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 10px 6px 12px; padding: 5px 8px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); font-size: 11.5px; }
+  .batch-bar .bb-btn { padding: 2px 7px; border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 11.5px; }
+  .batch-bar .bb-btn:hover { background: var(--hover); }
+  .batch-bar .bb-btn.danger { color: var(--del); border-color: color-mix(in srgb, var(--del) 45%, var(--line)); }
+  .row.file.sel { background: color-mix(in srgb, var(--orca-primary, #3794ff) 16%, transparent); }
+  .row.file input.fsel { margin: 0 2px 0 0; flex: none; cursor: pointer; }
+  .xrow.reflog .xmeta { gap: 4px; }
+  .reflog-sel { font-family: var(--orca-font-mono, ui-monospace, monospace); font-size: 10.5px; color: var(--dim); padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; flex: none; }
 </style>
 </head>
 <body>
@@ -626,6 +639,7 @@ const state = {
   // Stashes, Search & Compare, Graph and Explorer start closed on every load; the sections people live in stay open.
   collapsed: { searchCompare: true, stashes: true, graph: true, explorer: true, prs: true }, hideMerges: false, authorFilter: '', statusOpen: {}, compareOpen: false, openDiff: null, diffText: null, hunks: null,
   lang: 'en',
+  changesFilter: '', selectMode: false, selectedFiles: {}, lastSelectedKey: null,
   scTab: 'search', scQuery: '', scResults: null, scLoading: false, scFrom: 'HEAD', scTo: 'WORKING', scRefs: null, scFileQuery: '', scFiles: null, scFilesLoading: false,
   pending: null, amend: false, syncing: false,
   // Commits section (Orca's Git History): HEAD history, per-commit files and the diffs opened under them.
@@ -643,20 +657,38 @@ const state = {
   // Pull requests: the current branch's PR (or whether one can be made), and the listed ones per filter.
   prCurrent: null, prAt: 0, prFilter: 'mine', prList: { mine: null, review: null, all: null, closed: null }, prLimit: { mine: 10, review: 10, all: 10, closed: 10 }, prHasMore: {}, prListAt: 0, prLoading: false, prError: null, prProblem: null
 }
-const EXPLORE_REQUEST = { branches: 'scm.exploreBranches', remotes: 'scm.exploreRemotes', tags: 'scm.exploreTags', contributors: 'scm.exploreContributors' }
+const EXPLORE_REQUEST = { branches: 'scm.exploreBranches', remotes: 'scm.exploreRemotes', tags: 'scm.exploreTags', contributors: 'scm.exploreContributors', reflog: 'scm.reflog' }
 const WORKTREE_TTL = 15000
 const PR_TTL = 60000 // GitHub is asked about pull requests at most once a minute, plus after any action
 const TOP_MIN = 64, BOTTOM_MIN = 96, DEFAULT_BOTTOM_H = 400
 const BOTTOM_SECTIONS = ['commits', 'searchCompare', 'stashes', 'prs', 'graph', 'explorer']
 const UI_ZH = {
   Repositories: '仓库', Changes: '更改', 'Staged Changes': '已暂存更改', 'Merge Conflicts': '合并冲突',
-  Commits: '提交历史', 'Search & Compare': '搜索与对比', Stashes: '贮藏', 'Pull Requests': '拉取请求',
-  Graph: '提交图谱', Explorer: '浏览', Commit: '提交',
-  'Search Commits': '搜提交', Compare: '对比', Files: '文件历史',
+  Commits: '提交历史', 'Search & Compare': '搜索与对比', Stashes: '储藏', 'Pull Requests': '拉取请求',
+  Graph: '提交图谱', Explorer: '仓库浏览', Commit: '提交', 'Commit (Amend)': '提交（修订）',
+  'Publish Branch': '发布分支', 'Sync Changes': '同步更改', Continue: '继续', Abort: '中止',
+  'Search Commits': '搜提交', Compare: '对比', Files: '文件历史', Reflog: '操作日志',
+  Branches: '分支', Remotes: '远程仓库', Tags: '标签', Contributors: '贡献者',
   'Full graph': '全宽图谱', 'File History': '文件历史', 'Open Blame': '查看 Blame',
   'Search': '搜索', 'Swap': '互换', 'Working Tree': '工作区', 'No matching commits.': '没有匹配的提交。',
   'Type a query and press Enter…': '输入关键词回车搜索…', 'Filter tracked files…': '筛选仓库文件…',
-  'No matching files.': '没有匹配的文件。', 'From': '基准', 'To': '目标'
+  'Filter changed files…': '按文件名筛选更改…', 'Select files': '多选文件',
+  'No matching files.': '没有匹配的文件。', 'From': '基准', 'To': '目标',
+  Stage: '暂存', Unstage: '取消暂存', Discard: '撤销', Stash: '储藏', Clear: '清除', Cancel: '取消',
+  'Open Changes': '打开变更对比', 'Open File': '打开原文', 'Stage Changes': '暂存更改', 'Unstage Changes': '取消暂存',
+  'Discard Changes…': '撤销更改…', 'Mark as Resolved': '标记已解决',
+  'Copy Path': '复制绝对路径', 'Copy Relative Path': '复制相对路径', 'Reveal in File Manager': '在访达中显示', 'Add to .gitignore': '添加到 .gitignore',
+  'Interactive Rebase…': '交互式变基…', 'Interactive Rebase from Here…': '从此提交交互式变基…',
+  'Undo Commit': '撤销最新提交', 'Cherry Pick Commit…': '遴选此提交…', 'Revert Commit…': '还原此提交…',
+  'Reset Current Branch to Here': '重置当前分支到此提交', 'Rebase Current Branch onto Here…': '变基到此提交…',
+  'Checkout Commit…': '检出此提交…', 'Create Branch…': '在此创建分支…', 'Create Tag…': '在此创建标签…',
+  'Open All Changes': '打开全部变更', 'Copy SHA': '复制 SHA', 'Copy Message': '复制提交消息', 'Open Commit on Remote': '在远端打开提交',
+  'Pull': '拉取', 'Push': '推送', 'Fetch': '抓取', 'Sync': '同步', 'Refresh': '刷新',
+  'Checkout to…': '切换分支…', 'Show Git Output': '查看 Git 输出', 'No reflog entries.': '暂无操作日志。',
+  'Nothing to commit': '无可提交更改', 'Enter a message': '请输入提交消息',
+  'Commit staged changes': '提交已暂存更改', 'Commit all changes': '提交全部更改',
+  'Publish this branch': '发布当前分支到远端', 'Sync with the remote': '与远端同步',
+  'Amend the last commit': '修订上一次提交', 'Resolve conflicts first': '请先解决合并冲突'
 }
 const L = (en) => (state.lang === 'zh' && UI_ZH[en]) ? UI_ZH[en] : en
 function resolvePanelLang(setting) {
@@ -909,13 +941,14 @@ function render() {
     // A textarea cannot ellipsize its placeholder, so shorten the branch the way VS Code's box visually does.
     const branch = s.branch || 'HEAD'
     const short = branch.length > 16 ? branch.slice(0, 15) + '…' : branch
-    ta.placeholder = `Message (${navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+'}Enter to commit on "${short}")`
+    const modKey = navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+'
+    ta.placeholder = state.lang === 'zh' ? `提交消息（${modKey}Enter 提交到 "${short}"）` : `Message (${modKey}Enter to commit on "${short}")`
     const primary = primaryAction(s)
     const main = document.querySelector('.commit-split .main'), drop = document.querySelector('.commit-split .drop')
     if (main) {
-      const html = icon(primary.icon) + '<span>' + esc(primary.label) + '</span>'
+      const html = icon(primary.icon) + '<span>' + esc(L(primary.label)) + '</span>'
       if (main._h !== html) { main._h = html; main.innerHTML = html }
-      main.dataset.act = primary.act; main.disabled = primary.disabled; main.dataset.tip = primary.tip; main.removeAttribute('title')
+      main.dataset.act = primary.act; main.disabled = primary.disabled; main.dataset.tip = L(primary.tip); main.removeAttribute('title')
     }
     if (drop) drop.disabled = state.busy
     // The arrow stays live (its menu has other things to do) but looks as quiet as the button it belongs to.
@@ -962,7 +995,7 @@ function renderRepos(s) {
   const syncTitle = s.upstream ? `Sync${counts ? ' ' + counts : ''}` : 'Publish'
   const wts = state.worktrees
   const curWt = wts.find((w) => w.isCurrent)
-  let h = secHeader('repos', 'Repositories', wts.length > 1 ? `<span class="pill">${wts.length}</span>` : '')
+  let h = secHeader('repos', L('Repositories'), wts.length > 1 ? `<span class="pill">${wts.length}</span>` : '')
   if (open) {
     // As in VS Code: the top row is the repository itself (the main checkout, where the repository lives) and a click on it
     // shows that checkout; the linked worktrees sit under it. The one Orca is showing is highlighted and carries the actions.
@@ -1024,13 +1057,34 @@ function primaryAction(s) {
   if (!s.upstream) return { label: 'Publish Branch', icon: 'cloud', act: 'sync', disabled: busy, tip: 'Publish this branch' }
   if (s.ahead || s.behind) {
     const counts = [s.behind ? s.behind + '↓' : '', s.ahead ? s.ahead + '↑' : ''].filter(Boolean).join(' ')
-    return { label: 'Sync Changes ' + counts, icon: 'refresh', act: 'sync', disabled: busy, tip: 'Sync with the remote' }
+    return { label: L('Sync Changes') + ' ' + counts, icon: 'refresh', act: 'sync', disabled: busy, tip: 'Sync with the remote' }
   }
   return { label: 'Commit', icon: 'check', act: 'commit', disabled: true, tip: 'Nothing to commit' }
 }
 const commitDisabled = (s) => { const p = primaryAction(s); return p.disabled || p.act !== 'commit' }
 
+function pruneSelection(s) {
+  const valid = new Set([
+    ...s.conflicts.map((e) => 'conflicts:' + e.path),
+    ...s.staged.map((e) => 'staged:' + e.path),
+    ...s.changes.map((e) => 'changes:' + e.path)
+  ])
+  for (const k of Object.keys(state.selectedFiles)) if (!valid.has(k)) delete state.selectedFiles[k]
+}
+
+function selectedBySection() {
+  const out = { staged: [], changes: [], conflicts: [] }
+  for (const k of Object.keys(state.selectedFiles)) {
+    const cut = k.indexOf(':')
+    if (cut < 0) continue
+    const sec = k.slice(0, cut), path = k.slice(cut + 1)
+    if (out[sec]) out[sec].push(path)
+  }
+  return out
+}
+
 function renderChanges(s) {
+  pruneSelection(s)
   const host = $('changes')
   if (!host._built) {
     host._built = true
@@ -1039,6 +1093,8 @@ function renderChanges(s) {
       '<button class="spark" id="spark" data-act="generate" title="Generate" aria-label="Generate commit message">' + icon('sparkle') + appleSpinner + '</button></div>' +
       '<div class="commit-split"><button class="main" data-act="commit">' + icon('check') + '<span>Commit</span></button>' +
       '<button class="drop" data-act="commitMenu" title="More">' + icon('chevD') + '</button></div></div>' +
+      '<div id="changesFilterRow" class="cf-filter hidden"><input id="changesFilter" type="text" /><button id="changesFilterClear" class="ibtn hidden" data-act="clearChangesFilter" title="Clear">' + icon('close') + '</button></div>' +
+      '<div id="batchBar"></div>' +
       '<div id="lists"></div></div>'
     const ta = $('msg')
     ta.addEventListener('input', () => { autoGrow(ta); saveMessage(); render() })
@@ -1047,13 +1103,51 @@ function renderChanges(s) {
     })
   }
   const total = s.staged.length + s.changes.length + s.conflicts.length
+  const q = (state.changesFilter || '').trim().toLowerCase()
+  const match = (e) => !q || e.path.toLowerCase().includes(q)
+  const fConflicts = q ? s.conflicts.filter(match) : s.conflicts
+  const fStaged = q ? s.staged.filter(match) : s.staged
+  const fChanges = q ? s.changes.filter(match) : s.changes
+  const shown = fConflicts.length + fStaged.length + fChanges.length
+  const filterRow = $('changesFilterRow')
+  if (filterRow) {
+    filterRow.classList.toggle('hidden', total === 0 && !q)
+    const inp = $('changesFilter')
+    if (inp) {
+      inp.placeholder = L('Filter changed files…')
+      if (inp.value !== state.changesFilter) inp.value = state.changesFilter
+    }
+    const clr = $('changesFilterClear')
+    if (clr) clr.classList.toggle('hidden', !q)
+  }
+  const sel = selectedBySection()
+  const selCount = sel.staged.length + sel.changes.length + sel.conflicts.length
+  const batchEl = $('batchBar')
+  if (batchEl) {
+    if (!selCount) setHTML(batchEl, '')
+    else {
+      const label = state.lang === 'zh' ? `已选 ${selCount} 项` : `${selCount} selected`
+      let bh = `<div class="batch-bar"><span>${esc(label)}</span><span class="grow"></span>`
+      if (sel.changes.length) {
+        bh += `<button class="bb-btn" data-act="batchStage">${esc(L('Stage'))}</button>` +
+          `<button class="bb-btn" data-act="batchStash">${esc(L('Stash'))}</button>` +
+          `<button class="bb-btn danger" data-act="batchDiscard">${esc(L('Discard'))}</button>`
+      }
+      if (sel.staged.length) bh += `<button class="bb-btn" data-act="batchUnstage">${esc(L('Unstage'))}</button>`
+      bh += `<button class="bb-btn" data-act="batchClear">${esc(L('Clear'))}</button></div>`
+      setHTML(batchEl, bh)
+    }
+  }
   const viewToggle = btn(state.viewTree ? 'listFlat' : 'listTree', state.viewTree ? 'List view' : 'Tree view', 'toggleView')
-  setHTML($('changesHead'), secHeader('changes', L('Changes'), viewToggle + (total ? `<span class="pill">${total}</span>` : '')))
+  const selectToggle = btn('check', L('Select files'), 'toggleSelectMode', '', state.selectMode ? 'on' : '')
+  const countText = q ? `${shown}/${total}` : String(total)
+  setHTML($('changesHead'), secHeader('changes', L('Changes'), selectToggle + viewToggle + (total ? `<span class="pill">${countText}</span>` : '')))
   $('changesBody').classList.toggle('hidden', !!state.collapsed.changes)
   let h = ''
-  h += group('conflicts', L('Merge Conflicts'), s.conflicts)
-  h += group('staged', L('Staged Changes'), s.staged)
-  h += group('changesGroup', L('Changes'), s.changes)
+  h += group('conflicts', L('Merge Conflicts'), fConflicts)
+  h += group('staged', L('Staged Changes'), fStaged)
+  h += group('changesGroup', L('Changes'), fChanges)
+  if (q && shown === 0 && total > 0) h = `<div class="quiet">${esc(L('No matching files.'))}</div>`
   setHTML($('lists'), h)
 }
 
@@ -1157,8 +1251,10 @@ function fileRow(section, e, depth) {
   else acts += btn('plus', 'Resolve', 'stage', attrs)
   // In the tree the folder is already shown above the file, so the row drops its path and indents instead.
   const indent = tree ? ` style="padding-left:${treePad(depth) + TREE_STEP}px"` : ''
-  let h = `<div class="row file ${e.letter === 'D' ? 'deleted' : ''}" data-act="openDiffTab" ${attrs}${indent} title="${esc(e.path)}">` +
-    `<span class="ficon">${icon('file')}</span><span class="fname">${esc(baseName(e.path))}</span><span class="fdir">${tree ? '' : esc(dirName(e.path))}</span>` +
+  const sel = !!state.selectedFiles[key]
+  const chk = state.selectMode ? `<input type="checkbox" class="fsel" data-act="toggleSelect" ${attrs}${sel ? ' checked' : ''}>` : ''
+  let h = `<div class="row file ${sel ? 'sel' : ''} ${e.letter === 'D' ? 'deleted' : ''}" data-act="openDiffTab" ${attrs}${indent} title="${esc(e.path)}">` +
+    `${chk}<span class="ficon">${icon('file')}</span><span class="fname">${esc(baseName(e.path))}</span><span class="fdir">${tree ? '' : esc(dirName(e.path))}</span>` +
     `<span class="acts">${acts}</span>${statHTML(e)}<span class="letter" style="color:${LETTER_COLOR[e.letter] || 'inherit'}">${esc(e.letter)}</span></div>`
   if (section === 'conflicts') {
     h += `<div class="accept"><button class="link" data-act="accept" data-side="ours" ${attrs}>Accept Current Change</button>` +
@@ -1705,7 +1801,7 @@ function prProblemHTML(p) {
 function renderPrs() {
   const open = !state.collapsed.prs
   const list = state.prList[state.prFilter]
-  let h = secHeader('prs', 'Pull Requests', btn('plus', 'Create PR', 'prForm') + btn('refresh', 'Refresh', 'reloadPrs'))
+  let h = secHeader('prs', L('Pull Requests'), btn('plus', 'Create PR', 'prForm') + btn('refresh', 'Refresh', 'reloadPrs'))
   if (open) {
     // When GitHub cannot be asked at all (no access, signed out, offline), the tabs would only repeat the same failure.
     if (state.prProblem) h += prProblemHTML(state.prProblem)
@@ -1731,12 +1827,16 @@ const EXPLORE_TABS = [
   { id: 'branches', icon: 'branch', label: 'Branches' },
   { id: 'remotes', icon: 'cloud', label: 'Remotes' },
   { id: 'tags', icon: 'tag', label: 'Tags' },
-  { id: 'contributors', icon: 'users', label: 'Contributors' }
+  { id: 'contributors', icon: 'users', label: 'Contributors' },
+  { id: 'reflog', icon: 'history', label: 'Reflog' }
 ]
 
 async function loadExplorer(tab) {
   state.explorerLoading = true; render()
-  try { state.explorerData[tab] = (await req(EXPLORE_REQUEST[tab]))[tab] } catch (e) { state.error = (e && e.message) || String(e) }
+  try {
+    const res = await req(EXPLORE_REQUEST[tab])
+    state.explorerData[tab] = res[tab] || res.entries || []
+  } catch (e) { state.error = (e && e.message) || String(e) }
   state.explorerLoading = false; render()
   if (tab === 'contributors') void loadAvatars()
 }
@@ -1787,6 +1887,16 @@ function exploreBody() {
       `<span class="ficon">${icon('tag')}</span><span class="xmain"><span class="xname">${esc(t.name)}</span><span class="xsub">${esc(t.subject)}</span></span>` +
       `<span class="xmeta">${esc(t.date)}</span></div>`).join('')
   }
+  if (tab === 'reflog') {
+    if (!data.length) return `<div class="quiet">${esc(L('No reflog entries.'))}</div>`
+    return data.map((r) => {
+      const a = `data-hash="${esc(r.hash)}" data-short="${esc(r.short)}"`
+      return `<div class="xrow reflog" data-act="openCommitDiff" ${a} title="${esc(r.selector + ' · ' + r.short + '\n' + r.action + ': ' + r.subject)}">` +
+        `<span class="reflog-sel">${esc(r.selector)}</span>` +
+        `<span class="xmain"><span class="xname">${esc(r.action)}: ${esc(r.subject)}</span><span class="xsub">${esc(r.short)} · ${esc(ago(r.timestamp))}</span></span>` +
+        `<span class="acts">${btn('branchPlus', 'Create branch', 'reflogBranch', a)}${btn('undo', 'Reset soft', 'reflogReset', a + ' data-mode="soft"')}${btn('discard', 'Reset hard', 'reflogReset', a + ' data-mode="hard"')}${btn('copy', 'Copy SHA', 'reflogCopy', a)}</span></div>`
+    }).join('')
+  }
   if (!data.length) return '<div class="quiet">No contributors.</div>'
   const total = data.reduce((n, c) => n + c.commits, 0)
   return `<div class="xhead">${data.length} contributor${data.length === 1 ? '' : 's'} \u00b7 ${total} commit${total === 1 ? '' : 's'}</div>` +
@@ -1810,13 +1920,14 @@ function ago(seconds) {
 
 function renderExplorer() {
   const open = !state.collapsed.explorer
-  let h = secHeader('explorer', 'Explorer', btn('refresh', 'Refresh', 'reloadExplorer'))
+  let h = secHeader('explorer', L('Explorer'), btn('refresh', L('Refresh'), 'reloadExplorer'))
   if (open) {
     // Icon-only tabs in one horizontal row; the name is the tooltip, and a loaded tab shows its count.
     h += '<div class="tabs" role="tablist">' + EXPLORE_TABS.map((t) => {
       const list = state.explorerData[t.id]
       const on = t.id === state.explorerTab
-      return `<button class="tab ${on ? 'on' : ''}" role="tab" aria-selected="${on}" title="${t.label}" aria-label="${t.label}" data-act="exploreTab" data-tab="${t.id}">` +
+      const lbl = L(t.label)
+      return `<button class="tab ${on ? 'on' : ''}" role="tab" aria-selected="${on}" title="${esc(lbl)}" aria-label="${esc(lbl)}" data-act="exploreTab" data-tab="${t.id}">` +
         `${icon(t.icon)}${list ? `<span class="tcount">${list.length}</span>` : ''}</button>`
     }).join('') + '</div>' + exploreBody()
   }
@@ -1907,6 +2018,7 @@ function drawRepoMenu(key) {
   const SUB = {
     Commit: cx('Commit', '', false, false) + cx('Commit Staged', 'staged', false, false) + cx('Commit All', 'all', false, false) +
       mi('Undo Last Commit', 'undoLast', '', !(state.history && state.history.items && state.history.items.length)) +
+      mi(L('Interactive Rebase…'), 'mRebaseInteractive', '', !!op || !(state.history && state.history.items && state.history.items.length)) +
       mi('Abort Rebase', 'abortRebase', '', op !== 'rebase') + '<div class="msep"></div>' +
       cx('Commit (Amend)', '', true, false) + cx('Commit Staged (Amend)', 'staged', true, false) + cx('Commit All (Amend)', 'all', true, false) + '<div class="msep"></div>' +
       cx('Commit (Signed Off)', '', false, true) + cx('Commit Staged (Signed Off)', 'staged', false, true) + cx('Commit All (Signed Off)', 'all', false, true),
@@ -2334,7 +2446,48 @@ const actions = {
     loadDiff(section, path, letter)
   },
   // Opens Orca's own diff tab in the editor area, like clicking a change in VS Code.
-  openDiffTab(el) { run(() => req('scm.diffOpen', { path: el.dataset.path, staged: el.dataset.section === 'staged' })) },
+  openDiffTab(el, ev) {
+    if (ev && (ev.metaKey || ev.ctrlKey || ev.shiftKey || state.selectMode)) {
+      toggleFileSelection(el.dataset.section, el.dataset.path, !!ev.shiftKey)
+      return
+    }
+    run(() => req('scm.diffOpen', { path: el.dataset.path, staged: el.dataset.section === 'staged' }))
+  },
+  toggleSelectMode() { state.selectMode = !state.selectMode; if (!state.selectMode) state.selectedFiles = {}; render() },
+  toggleSelect(el, ev) { toggleFileSelection(el.dataset.section, el.dataset.path, !!(ev && ev.shiftKey)) },
+  clearChangesFilter() { state.changesFilter = ''; render(); $('changesFilter')?.focus() },
+  batchClear() { state.selectedFiles = {}; state.lastSelectedKey = null; render() },
+  batchStage() {
+    const paths = selectedBySection().changes
+    if (paths.length) mutate('scm.stage', { paths }, () => { state.selectedFiles = {}; render() })
+  },
+  batchUnstage() {
+    const paths = selectedBySection().staged
+    if (paths.length) mutate('scm.unstage', { paths }, () => { state.selectedFiles = {}; render() })
+  },
+  batchStash(el) {
+    const paths = selectedBySection().changes
+    if (!paths.length) return
+    promptMenu(el, 'Stash message (optional)', `Stash ${paths.length} file${paths.length === 1 ? '' : 's'}`, (message) =>
+      mutate('scm.stashPush', { message, mode: 'untracked', paths }, () => { state.selectedFiles = {}; render() }), true)
+  },
+  batchDiscard(el) {
+    const paths = selectedBySection().changes
+    if (!paths.length) return
+    const n = paths.length
+    confirmMenu(el, `Discard changes to ${n} selected file${n === 1 ? '' : 's'}? This cannot be undone.`, `Discard ${n} file${n === 1 ? '' : 's'}`, () =>
+      mutate('scm.discard', { paths }, () => { state.selectedFiles = {}; render() }), true)
+  },
+  reflogBranch(el) {
+    promptMenu(el, 'New branch name', 'Create branch and switch', (name) =>
+      mutate('scm.commitAction', { hash: el.dataset.hash, action: 'branch', name, checkout: true }))
+  },
+  reflogReset(el) {
+    const mode = el.dataset.mode || 'soft', hash = el.dataset.hash, short = el.dataset.short || hash.slice(0, 7)
+    const msg = mode === 'hard' ? `Hard reset current branch to ${short}? All uncommitted changes will be lost.` : `Soft reset current branch to ${short}?`
+    confirmMenu(el, msg, mode === 'hard' ? 'Reset hard' : 'Reset soft', () => mutate('scm.commitAction', { hash, action: 'reset', mode }), mode === 'hard')
+  },
+  reflogCopy(el) { copyText(el.dataset.hash, 'Commit hash') },
   openFile(el) { run(() => req('scm.open', { path: el.dataset.path })) },
   stage(el) { mutate('scm.stage', { paths: [el.dataset.path] }) },
   unstage(el) { mutate('scm.unstage', { paths: [el.dataset.path] }) },
@@ -2563,6 +2716,12 @@ const menuActions = {
   commitSync() { doCommit(undefined, 'sync') },
   commitPr() { doCommit(undefined, 'pr') },
   undoLast() { const top = state.history && state.history.items && state.history.items[0]; if (top) actions.undoCommit({ dataset: { hash: top.hash, pushed: '' } }) },
+  mRebaseInteractive() { run(() => req('scm.rebaseOpen', {})) },
+  cRebaseInteractive(el) {
+    const c = state.history && state.history.items.find((i) => i.hash === el.dataset.hash)
+    const base = c && c.parents && c.parents[0] ? c.parents[0] : 'ROOT'
+    run(() => req('scm.rebaseOpen', { base }))
+  },
   mStageAll() { actions.stageAll() }, mUnstageAll() { actions.unstageAll() },
   mDiscardAll() { actions.discardAll(repoMenuAnchor || document.body) },
   checkoutTo() { branchMenu(repoMenuAnchor || document.body) },
@@ -2714,6 +2873,24 @@ const menuActions = {
   }
 }
 
+function toggleFileSelection(section, path, shift) {
+  const key = section + ':' + path
+  if (shift && state.lastSelectedKey && state.lastSelectedKey.startsWith(section + ':')) {
+    const list = (state.status && state.status[section]) || []
+    const lastPath = state.lastSelectedKey.slice(section.length + 1)
+    const i1 = list.findIndex((e) => e.path === lastPath)
+    const i2 = list.findIndex((e) => e.path === path)
+    if (i1 !== -1 && i2 !== -1) {
+      for (let i = Math.min(i1, i2); i <= Math.max(i1, i2); i++) state.selectedFiles[section + ':' + list[i].path] = true
+      render(); return
+    }
+  }
+  if (state.selectedFiles[key]) delete state.selectedFiles[key]
+  else state.selectedFiles[key] = true
+  state.lastSelectedKey = key
+  render()
+}
+
 document.addEventListener('click', (e) => {
   const item = e.target.closest('[data-menu]')
   if (item && menuOpen && item.dataset.menu === 'sub') { if (menuNav) menuNav(item.dataset.sub); return }
@@ -2731,7 +2908,7 @@ document.addEventListener('click', (e) => {
   // Case-insensitive so `folderDiscard` counts too; otherwise its second press would disarm itself.
   if (state.pending && !el.dataset.act.match(/discard|abort|hunk|stashDo|undo/i)) state.pending = null
   e.stopPropagation()
-  fn(el)
+  fn(el, e)
 })
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeMenu()
@@ -2739,6 +2916,7 @@ document.addEventListener('keydown', (e) => {
 })
 document.addEventListener('input', (e) => {
   const t = e.target
+  if (t && t.id === 'changesFilter') { state.changesFilter = t.value; renderChanges(state.status); return }
   if (t && t.id === 'scQueryInput') { state.scQuery = t.value }
   else if (t && t.id === 'scFileInput') {
     state.scFileQuery = t.value
@@ -2764,15 +2942,15 @@ document.addEventListener('contextmenu', (e) => {
   const { section, path, letter } = row.dataset
   const attr = `data-path="${esc(path)}" data-section="${esc(section)}" data-letter="${esc(letter || '')}"`
   const untracked = letter === 'U'
-  let h = mi('Open Changes', 'fOpenChanges', attr, letter === 'D' && false, '', 'diff') + mi('Open File', 'fOpenFile', attr, letter === 'D', '', 'open') +
+  let h = mi(L('Open Changes'), 'fOpenChanges', attr, letter === 'D' && false, '', 'diff') + mi(L('Open File'), 'fOpenFile', attr, letter === 'D', '', 'open') +
     (!untracked ? mi(L('File History'), 'fFileHistory', attr, false, '', 'history') + mi(L('Open Blame'), 'fFileBlame', attr, false, '', 'branch') : '') + '<div class="msep"></div>'
-  if (section === 'staged') h += mi('Unstage Changes', 'fUnstage', attr, false, '', 'minus')
-  else if (section === 'conflicts') h += mi('Mark as Resolved', 'fResolve', attr, false, '', 'check')
-  else h += mi('Stage Changes', 'fStage', attr, false, '', 'plus') + mi('Discard Changes…', 'fDiscardAsk', attr, false, '', 'discard')
-  h += '<div class="msep"></div>' + mi('Copy Path', 'fCopyPath', attr, false, '', 'copy') + mi('Copy Relative Path', 'fCopyRel', attr, false, '', 'copy') +
-    mi('Reveal in File Manager', 'fReveal', attr, letter === 'D', '', 'folder')
+  if (section === 'staged') h += mi(L('Unstage Changes'), 'fUnstage', attr, false, '', 'minus')
+  else if (section === 'conflicts') h += mi(L('Mark as Resolved'), 'fResolve', attr, false, '', 'check')
+  else h += mi(L('Stage Changes'), 'fStage', attr, false, '', 'plus') + mi(L('Discard Changes…'), 'fDiscardAsk', attr, false, '', 'discard')
+  h += '<div class="msep"></div>' + mi(L('Copy Path'), 'fCopyPath', attr, false, '', 'copy') + mi(L('Copy Relative Path'), 'fCopyRel', attr, false, '', 'copy') +
+    mi(L('Reveal in File Manager'), 'fReveal', attr, letter === 'D', '', 'folder')
   // VS Code offers this for every unstaged file (tracked ones too), never for staged or conflicted ones.
-  if (section === 'changes') h += '<div class="msep"></div>' + mi('Add to .gitignore', 'fIgnore', attr, false, '', 'minus')
+  if (section === 'changes') h += '<div class="msep"></div>' + mi(L('Add to .gitignore'), 'fIgnore', attr, false, '', 'minus')
   openMenu(at, h)
 })
 
@@ -2891,14 +3069,15 @@ function drawCommitMenu(key) {
   }
   const html = key
     ? `<button class="mi" data-menu="sub" data-sub="">${icon('chevR', 'flip')}<b>${esc(key)}</b></button><div class="msep"></div>${SUB[key]}`
-    : (isHead && c.parents.length < 2 ? mi('Undo Commit', 'cUndo', a, off, '', 'undo') : '') +
-      mi('Cherry Pick Commit…', 'ccDo', `${a} data-action="cherry-pick"`, off || isHead) + mi('Revert Commit…', 'ccDo', `${a} data-action="revert"`, off) +
-      (unpublished ? mi(isHead ? 'Push' : 'Push to Here…', isHead ? 'push' : 'ccDo', `${a} data-action="push"`, busy, '', 'up') : '') +
-      sub('Reset Current Branch to Here', 'Reset Current Branch to Here') + mi('Rebase Current Branch onto Here…', 'ccDo', `${a} data-action="rebase"`, off || isHead) +
-      mi('Checkout Commit…', 'ccDo', `${a} data-action="checkout"`, off || isHead) + '<div class="msep"></div>' +
-      mi('Create Branch…', 'ccBranch', a, busy) + mi('Create Tag…', 'ccTag', a, busy) + '<div class="msep"></div>' +
+    : (isHead && c.parents.length < 2 ? mi(L('Undo Commit'), 'cUndo', a, off, '', 'undo') : '') +
+      mi(L('Cherry Pick Commit…'), 'ccDo', `${a} data-action="cherry-pick"`, off || isHead) + mi(L('Revert Commit…'), 'ccDo', `${a} data-action="revert"`, off) +
+      (unpublished ? mi(isHead ? L('Push') : 'Push to Here…', isHead ? 'push' : 'ccDo', `${a} data-action="push"`, busy, '', 'up') : '') +
+      sub(L('Reset Current Branch to Here'), 'Reset Current Branch to Here') + mi(L('Rebase Current Branch onto Here…'), 'ccDo', `${a} data-action="rebase"`, off || isHead) +
+      mi(L('Interactive Rebase from Here…'), 'cRebaseInteractive', a, off, '', 'history') +
+      mi(L('Checkout Commit…'), 'ccDo', `${a} data-action="checkout"`, off || isHead) + '<div class="msep"></div>' +
+      mi(L('Create Branch…'), 'ccBranch', a, busy) + mi(L('Create Tag…'), 'ccTag', a, busy) + '<div class="msep"></div>' +
       sub('Open Changes', 'Open Changes') + sub('Browse', 'Browse') + sub('Copy As', 'Copy As') + '<div class="msep"></div>' +
-      mi('Open Commit on Remote', 'cRemote', a, false, '', 'external')
+      mi(L('Open Commit on Remote'), 'cRemote', a, false, '', 'external')
   openMenu(anchor, html)
 }
 

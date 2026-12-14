@@ -4,8 +4,9 @@ GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & C
 
 ## Highlights
 
-- **Source Control & Safe Staging**: Stage or unstage whole files, folders, hunks, or individual lines from VS Code's split-diff centre gutter. Group headers follow VS Code / GitLens order (`Open all`, `Stash`, `Discard all`, `Stage all`), and every destructive discard action (file, folder, hunk, or group) asks for explicit confirmation showing what will be discarded.
-- **Editable Working-Tree Diff & Auto-Save**: Edit unstaged working-tree files directly in place inside Split/Inline diff views or via the **Edit File** tab mode, with debounced auto-save, optimistic disk-conflict checks, and LF/CRLF preservation. Staged and committed diffs remain strictly read-only.
+- **Source Control, Filtering & Batch Actions**: Filter large changed-file lists in real time, multi-select files (`Cmd/Ctrl+Click`, `Shift+Click`, or checkbox mode) for batch Stage / Unstage / selective Stash / Discard, and stage or unstage whole files, folders, hunks, or individual lines from VS Code's split-diff centre gutter with explicit confirmation on every destructive discard.
+- **Editable Working-Tree Diff, Conflict Resolver & Auto-Save**: Edit unstaged working-tree files directly in place inside Split/Inline diff views or via the **Edit File** tab mode (with debounced auto-save, disk-hash conflict protection, LF/CRLF preservation, context expansion `↕ +20 / All`, change jump `↑/↓`, and syntax highlighting), plus per-block **Accept Current / Incoming / Both** conflict resolution and one-click **Open File**. Staged and committed diffs remain strictly read-only.
+- **Visual Interactive Rebase & Reflog**: Drag-and-drop visual `git rebase -i` editor (`pick` / `reword` / `squash` / `fixup` / `drop`) plus an Explorer **Reflog** tab for instant recovery from resets or rebases.
 - **Resizable Sidebar Layout**: Drag the horizontal sash directly above `Commits` to resize the lower pane across the full sidebar height (double-click to reset, keyboard `ArrowUp`/`ArrowDown` supported). Collapsing `Changes` automatically expands `Commits` into the freed space.
 - **Search & Compare**:
   - **Search Commits** with GitLens query qualifiers: `message:`, `author:` / `@name`, `file:` / `path:`, `change:` / `~code` (pickaxe `-S`), and `#sha`.

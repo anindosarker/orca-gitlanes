@@ -80,6 +80,62 @@
   .file-editor-gutter div { height: 18.6px; }
   textarea.file-editor { width: 100%; min-height: max(360px, calc(100vh - 190px)); padding: 10px 12px; border: 0; border-radius: 0; resize: vertical; background: transparent; color: var(--orca-foreground); font: 12px/1.55 var(--mono); tab-size: 2; white-space: pre; overflow: auto; }
   textarea.file-editor:focus { outline: none; box-shadow: none; border-color: transparent; }
+
+  /* Diff context expansion, change jump highlight, and theme-adaptive syntax highlighting. */
+  .hunk-bar { display: flex; align-items: center; gap: 8px; }
+  .hunk-bar .hunk-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hunk-btn { font: 11px/1.2 var(--orca-font-sans, system-ui, sans-serif); padding: 1px 7px; border-radius: 4px; border: 1px solid var(--line); color: var(--dim); background: var(--orca-background); flex: none; }
+  .hunk-btn:hover { color: var(--orca-foreground); background: var(--hover); }
+  tr.chg-focus td { box-shadow: inset 0 2px 0 var(--orca-primary, #3794ff); }
+  .nav-seg button { padding: 2px 8px; font-weight: 600; }
+  :root {
+    --syn-kw: #c678dd; --syn-str: #98c379; --syn-cmt: #7f848e; --syn-num: #d19a66; --syn-fn: #61afef; --syn-tag: #e06c75;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --syn-kw: #8b2fc9; --syn-str: #1f7a3e; --syn-cmt: #6e7781; --syn-num: #b35900; --syn-fn: #0969da; --syn-tag: #cf222e; }
+  }
+  .syn-kw { color: var(--syn-kw); } .syn-str { color: var(--syn-str); } .syn-cmt { color: var(--syn-cmt); font-style: italic; }
+  .syn-num { color: var(--syn-num); } .syn-fn { color: var(--syn-fn); } .syn-tag { color: var(--syn-tag); }
+
+  /* Per-block merge conflict resolver. */
+  .cf-panel { padding: 10px 14px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--mod) 7%, var(--orca-background)); }
+  .cf-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 12.5px; }
+  .cf-block { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; margin-top: 8px; background: var(--orca-background); }
+  .cf-bh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 12px; }
+  .cf-grid { display: grid; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 760px) { .cf-grid { grid-template-columns: 1fr; } }
+  .cf-side { padding: 8px 10px; min-width: 0; }
+  .cf-side + .cf-side { border-left: 1px solid var(--line); }
+  .cf-side .cf-lbl { font-size: 11px; font-weight: 600; color: var(--dim); margin-bottom: 4px; }
+  .cf-side.ours { background: color-mix(in srgb, #3fb950 9%, var(--orca-background)); }
+  .cf-side.theirs { background: color-mix(in srgb, #3b82f6 9%, var(--orca-background)); }
+  .cf-side pre { margin: 0; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+  /* Commit Graph refs multi-select popover & inline prompt bar. */
+  .ref-pop-wrap { position: relative; }
+  .ref-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; width: 280px; max-height: 320px; overflow-y: auto; padding: 8px;
+             background: var(--orca-popover, var(--orca-background)); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 10px 28px rgba(0,0,0,.45); }
+  .ref-pop .rp-sec { font-size: 10.5px; font-weight: 600; text-transform: uppercase; color: var(--dim); margin: 6px 2px 3px; }
+  .ref-pop label { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; font-size: 12px; cursor: pointer; }
+  .ref-pop label:hover { background: var(--hover); }
+  .ref-pop label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .g-prompt { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+  .g-prompt input { flex: 1; min-width: 120px; padding: 4px 8px; font: inherit; color: inherit; background: var(--orca-background); border: 1px solid var(--line); border-radius: 5px; }
+
+  /* File History compare bar. */
+  .fh-cmp-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 18px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12px; }
+  .fh-cmp-diff { margin: 10px 18px; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+
+  /* Visual Interactive Rebase editor. */
+  .rb-wrap { padding: 12px 20px 48px; max-width: 980px; }
+  .rb-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-md); margin-bottom: 8px; background: var(--surface); }
+  .rb-row.drag-over { border-color: var(--orca-primary, #3794ff); box-shadow: 0 0 0 2px color-mix(in srgb, var(--orca-primary, #3794ff) 25%, transparent); }
+  .rb-row.drop { opacity: .55; }
+  .rb-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .rb-idx { font-family: var(--mono); font-size: 11px; color: var(--dim); width: 22px; text-align: right; flex: none; }
+  .rb-drag { cursor: grab; color: var(--dim); user-select: none; padding: 0 2px; }
+  .rb-sub { flex: 1; min-width: 160px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rb-msg { min-height: 68px; font: 12px/1.45 var(--mono); }
   table.inline td.code { width: auto; }
   tr.hunk td { background: var(--hover); color: var(--orca-primary, #3794ff); padding: 2px 8px; }
   td.add { background: var(--add-bg); } td.del { background: var(--del-bg); } td.empty { background: color-mix(in srgb, var(--orca-foreground) 4%, transparent); }
@@ -333,11 +389,13 @@ const freshPr = () => ({ tab: 'conv', tl: null, tlError: null, meta: null, picke
   mergeConfirm: false, revertConfirm: false, deleteConfirm: false, branchDeleted: false, mergeMethod: null, deleteBranch: null, filesOpened: false, draft: { comment: '', review: '', reviewEvent: 'comment', body: '', title: '' } })
 const freshAtlas = () => ({
   blameTab: 'blame', blameData: null, blameRev: 'HEAD', blamePath: '', blameSelectedLine: null, blameFilter: '',
-  fileHistory: null, fhExpanded: {}, fhDiffs: {},
+  fileHistory: null, fhExpanded: {}, fhDiffs: {}, fhCompareA: null, fhCompareB: null, fhCompareDiff: null, fhRestoreAsk: null,
   graphCommits: [], graphLanes: [], graphAll: true, graphQuery: '', graphLimit: 120, graphHasMore: false,
-  graphSelected: null, graphInfo: null, graphFiles: [], graphFilePath: null, graphFileDiff: null, graphLoading: false
+  graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphPrompt: null,
+  graphSelected: null, graphInfo: null, graphFiles: [], graphFilePath: null, graphFileDiff: null, graphLoading: false,
+  rebaseBase: '', rebaseIsRoot: false, rebaseBranch: null, rebasePlan: [], rebaseLoading: false, rebaseBusy: false, rebaseNotice: null
 })
-const state = Object.assign({ lang: 'en', stub: null, info: null, pr: null, prDiffs: null, files: [], mode: 'split', workEditFull: false, editFile: null, diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null, token: 0 }, freshPr(), freshAtlas())
+const state = Object.assign({ lang: 'en', stub: null, info: null, pr: null, prDiffs: null, files: [], mode: 'split', workEditFull: false, editFile: null, hadConflicts: false, diffContext: {}, changeCursor: -1, diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null, token: 0 }, freshPr(), freshAtlas())
 
 let saveTimer = null
 let saveInFlight = null
@@ -350,20 +408,42 @@ const I18N_ZH = {
   'Line Blame': '逐行 Blame', 'File History': '文件历史', 'Open File': '打开原文', 'Back to HEAD': '回到 HEAD',
   'Earlier change': '上一处修改', 'Open Commit Diff': '打开提交 Diff', 'Copy SHA': '复制 SHA', 'SHA copied.': '已复制 SHA。',
   'Filter lines or author…': '按代码或作者筛选…', 'Blame here': '查看此处 Blame', 'Open Commit': '打开提交',
-  'No commits found for this file.': '未找到该文件的提交历史。', 'Loading…': '加载中…',
-  'Commit Graph': '提交图谱', 'All branches': '全部分支', 'Current branch': '当前分支',
+  'No commits found for this file.': '未找到该文件的提交历史。', 'Loading…': '加载中…', 'Loading diff…': '正在加载差异…',
+  'Commit Graph': '提交图谱', 'All branches': '全部分支', 'Current branch': '当前分支', 'Refs': '分支筛选',
+  'Clear filter': '清除筛选', 'Local Branches': '本地分支', 'Remote Branches': '远程分支', 'Tags': '标签',
   'Search commits (message, @author, file:, change:, #sha)…': '搜索提交（消息、@作者、file:、change:、#sha）…',
   'Refresh': '刷新', 'Load more commits': '加载更多提交', 'Select a commit to inspect details and files.': '点击左侧任意提交查看详情与变更文件。',
   'Changed files': '变更文件', 'Open in Tab': '新标签页打开', 'Split': '双栏', 'Inline': '内联', 'Edit File': '全文编辑',
   'Auto-save': '自动保存', 'Saving…': '保存中…', 'Saved': '已保存', 'Save failed': '保存失败',
   'Changes in the working tree': '工作区修改', 'Staged changes': '已暂存修改',
   'No uncommitted changes (matches index).': '当前无未暂存修改（与暂存区一致）。',
-  'Edit Full File': '编辑完整文件',
+  'No file changes in this commit.': '该提交没有文件变更。', 'No file changes in this pull request.': '该 PR 没有文件变更。',
+  'Diff truncated.': '差异内容过长，已截断显示。', 'Expand all': '全部展开',
+  'Edit Full File': '编辑完整文件', 'All': '全部', 'Previous Change': '上一处更改', 'Next Change': '下一处更改',
+  'Accept Current': '采用当前', 'Accept Incoming': '采用传入', 'Accept Both': '保留双方',
+  'Current Change': '当前更改', 'Incoming Change': '传入更改',
+  'Stage Resolved File': '暂存已解决文件', 'All conflicts resolved.': '本文件冲突已全部解决。',
+  'Compare': '对比', 'Comparing': '正在对比', 'Compare with Working Tree': '与工作区对比', 'Clear': '清除',
+  'Restore': '恢复到此版本', 'Confirm Restore': '确认恢复', 'File restored to selected revision.': '已将文件恢复到所选版本。',
+  'Interactive Rebase': '交互式变基', 'Start Rebase': '开始变基', 'Reset Plan': '重置计划',
+  'Interactive rebase completed.': '交互式变基已完成。',
+  'Rebase paused with merge conflicts — resolve them in Changes, then click Continue.': '变基遇到合并冲突已暂停，请在更改列表中解决冲突后点击继续。',
+  'No commits to rebase in this range.': '该范围内没有可重排的提交。',
+  'Reword commit message…': '输入新的提交消息…',
+  'Create Branch Here…': '在此创建分支…', 'Create Tag Here…': '在此创建标签…', 'Interactive Rebase from Parent…': '从此父提交交互式变基…',
+  'Cherry-pick': '遴选 (Cherry-pick)', 'Revert Commit': '还原提交 (Revert)',
+  'Reset Branch Here (Soft)': '软重置到此提交 (Soft)', 'Reset Branch Here (Mixed)': '混合重置到此提交 (Mixed)',
+  'Reset Branch Here (Hard)': '硬重置到此提交 (Hard)', 'Click again to hard reset': '再次点击确认硬重置',
+  'Rebase Current Branch Onto Here': '变基到此提交', 'Checkout Detached': '分离头指针检出',
+  'Copy Commit Message': '复制提交消息', 'Confirm': '确认', 'Cancel': '取消',
+  'Branch name': '分支名', 'Tag name': '标签名',
+  'Conversation': '讨论', 'Commits': '提交', 'Files changed': '文件变更', 'Open on GitHub': '在 GitHub 打开', 'Checkout': '检出分支',
   'Parents': '父提交', 'No commits match this query.': '没有匹配的提交。', 'Uncommitted': '未提交',
   'Truncated to first 5,000 lines.': '仅显示前 5,000 行。', 'No diff for this file.': '该文件无差异内容。',
   'Showing blame at': '当前查看版本：', 'Click any line to inspect its commit and walk earlier changes.': '点击任意代码行查看提交详情并逐层往前追溯。'
 }
 const tr = (en) => (state.lang === 'zh' && I18N_ZH[en]) ? I18N_ZH[en] : en
+const filesChangedLabel = (n) => state.lang === 'zh' ? `已更改 ${n} 个文件` : `${n} file${n === 1 ? '' : 's'} changed`
 function resolveLang(setting) {
   if (setting === 'zh-CN') return 'zh'
   if (setting === 'en') return 'en'
@@ -399,7 +479,7 @@ function request(name, input) {
     : k === 'work' ? { staged: !!state.stub.staged }
     : k === 'compare' ? (state.stub.to ? { from: state.stub.from, to: state.stub.to } : { from: state.stub.from })
     : k === 'range' ? (state.stub.head ? { base: state.stub.base, head: state.stub.head } : { base: state.stub.base })
-    : (k === 'blame' || k === 'graph') ? {}
+    : (k === 'blame' || k === 'graph' || k === 'rebase') ? {}
     : { hash: state.stub.hash }
   return orca.plugin.request(name, Object.assign({ workspaceId: state.stub.workspaceId }, subject, input || {}))
 }
@@ -617,14 +697,15 @@ async function refreshWorkDiff({ focusLine = null, focusCol = 0 } = {}) {
   const token = state.token
   const file = state.files[0]
   if (!file) return
+  const ctxArg = state.diffContext[0] !== undefined ? { context: state.diffContext[0] } : {}
   try {
-    const d = await request('scm.diff', { path: file.path })
+    const d = await request('scm.diff', { path: file.path, ...ctxArg })
     if (token !== state.token) return
     state.diffs[0] = d
     state.hunks[0] = null
     if (!d.truncated) {
       try {
-        const { hunks } = await request('scm.hunks', { path: file.path })
+        const { hunks } = await request('scm.hunks', { path: file.path, ...ctxArg })
         const shown = parseDiff(d.text).map((x) => x.header)
         if (hunks.length && hunks.length === shown.length && hunks.every((x, n) => x.header === shown[n])) state.hunks[0] = hunks
       } catch (e) { /* no line staging */ }
@@ -660,7 +741,130 @@ function blockButtons(ctl, h, blk, lines) {
     `<button data-bact="stage"${base} title="Stage Block" aria-label="Stage Block">${ICON.stage}</button></span>`
 }
 
-function tableHTML(text, ctl, editable) {
+/* ---------- Lightweight syntax highlighter & conflict parser ---------- */
+function detectLang(path) {
+  const ext = String(path || '').split('.').pop().toLowerCase()
+  if (/^(ts|tsx|js|jsx|mjs|cjs)$/.test(ext)) return 'js'
+  if (/^(py|pyw)$/.test(ext)) return 'py'
+  if (/^(rs|go|c|h|cc|cpp|hpp|java|kt|swift|cs)$/.test(ext)) return 'clike'
+  if (ext === 'json' || ext === 'jsonc') return 'json'
+  if (/^(yml|yaml|toml)$/.test(ext)) return 'yaml'
+  if (/^(md|mdx)$/.test(ext)) return 'md'
+  if (/^(sh|bash|zsh)$/.test(ext)) return 'sh'
+  if (/^(html|htm|xml|svg)$/.test(ext)) return 'html'
+  if (/^(css|scss|less)$/.test(ext)) return 'css'
+  if (ext === 'sql') return 'sql'
+  return ''
+}
+
+const SYN_KW = {
+  js: /\b(?:const|let|var|function|return|if|else|for|while|switch|case|break|continue|class|extends|new|try|catch|finally|throw|async|await|import|export|from|default|type|interface|enum|public|private|protected|readonly|typeof|instanceof|in|of|null|undefined|true|false|void|yield)\b/g,
+  py: /\b(?:def|class|return|if|elif|else|for|while|break|continue|try|except|finally|raise|with|as|import|from|pass|lambda|yield|async|await|and|or|not|in|is|None|True|False|self)\b/g,
+  clike: /\b(?:fn|pub|let|mut|struct|enum|impl|trait|use|mod|match|func|package|defer|go|chan|select|type|interface|const|var|return|if|else|for|while|switch|case|break|continue|class|public|private|static|void|int|float|double|bool|string|true|false|null|nil|async|await)\b/g,
+  sh: /\b(?:if|then|else|elif|fi|for|in|do|done|while|case|esac|function|local|export|return|exit|set|unset|true|false)\b/g,
+  sql: /\b(?:SELECT|FROM|WHERE|JOIN|LEFT|RIGHT|INNER|OUTER|ON|GROUP|BY|ORDER|LIMIT|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|ALTER|DROP|AS|AND|OR|NOT|NULL|IN|IS|CASE|WHEN|THEN|ELSE|END)\b/gi
+}
+
+function highlightCode(text, lang) {
+  if (!text) return ''
+  if (!lang) return esc(text)
+  if (lang === 'md') {
+    if (/^\s*#{1,6}\s/.test(text)) return `<span class="syn-kw">${esc(text)}</span>`
+    if (/^\s*<!--.*-->\s*$/.test(text)) return `<span class="syn-cmt">${esc(text)}</span>`
+    return esc(text)
+      .replace(/(`[^`]+`)/g, '<span class="syn-str">$1</span>')
+      .replace(/(\*\*[^*]+\*\*)/g, '<span class="syn-fn">$1</span>')
+  }
+  if (lang === 'html') {
+    if (/^\s*<!--/.test(text)) return `<span class="syn-cmt">${esc(text)}</span>`
+    return esc(text).replace(/(&lt;\/?[A-Za-z][\w:-]*)/g, '<span class="syn-tag">$1</span>')
+  }
+  if (lang === 'json') {
+    return esc(text)
+      .replace(/(&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;)(\s*:)/g, '<span class="syn-fn">$1</span>$2')
+      .replace(/:\s*(&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;)/g, ': <span class="syn-str">$1</span>')
+      .replace(/\b(true|false|null)\b/g, '<span class="syn-kw">$1</span>')
+      .replace(/\b(-?\d+(?:\.\d+)?)\b/g, '<span class="syn-num">$1</span>')
+  }
+  if (lang === 'yaml') {
+    if (/^\s*#/.test(text)) return `<span class="syn-cmt">${esc(text)}</span>`
+    const m = /^(\s*[\w.-]+)(\s*:\s*)(.*)$/.exec(text)
+    if (m) return `<span class="syn-fn">${esc(m[1])}</span>${esc(m[2])}${highlightCode(m[3], 'json')}`
+    return esc(text)
+  }
+  // Single-pass token scanner for code languages: comments, strings, numbers, keywords.
+  const cmtRe = (lang === 'py' || lang === 'sh') ? /#.*$/ : (lang === 'sql' ? /--.*$/ : /\/\/.*$|\/\*.*?\*\//)
+  const tokRe = new RegExp(`(${cmtRe.source})|('(?:\\\\.|[^'\\\\])*'|"(?:\\\\.|[^"\\\\])*"|\`(?:\\\\.|[^\`\\\\])*\`)|(\\b0x[0-9a-fA-F]+\\b|\\b\\d+(?:\\.\\d+)?\\b)`, 'g')
+  const kwRe = SYN_KW[lang]
+  let out = '', last = 0, m
+  while ((m = tokRe.exec(text)) !== null) {
+    if (m.index > last) {
+      let chunk = esc(text.slice(last, m.index))
+      if (kwRe) chunk = chunk.replace(kwRe, '<span class="syn-kw">$&</span>')
+      out += chunk
+    }
+    if (m[1]) out += `<span class="syn-cmt">${esc(m[1])}</span>`
+    else if (m[2]) out += `<span class="syn-str">${esc(m[2])}</span>`
+    else if (m[3]) out += `<span class="syn-num">${esc(m[3])}</span>`
+    last = m.index + m[0].length
+  }
+  if (last < text.length) {
+    let tail = esc(text.slice(last))
+    if (kwRe) tail = tail.replace(kwRe, '<span class="syn-kw">$&</span>')
+    out += tail
+  }
+  return out
+}
+
+function parseConflictBlocks(lines) {
+  const blocks = []
+  let i = 0
+  while (i < lines.length) {
+    const startMatch = /^<{7}(?: (.*))?$/.exec(lines[i])
+    if (!startMatch) { i++; continue }
+    const startLine = i, oursLabel = (startMatch[1] || '').trim()
+    let baseLine = -1, sepLine = -1, endLine = -1, theirsLabel = ''
+    for (let j = i + 1; j < lines.length; j++) {
+      if (/^<{7}(?: |$)/.test(lines[j])) break
+      if (sepLine === -1 && baseLine === -1 && /^\|{7}(?: |$)/.test(lines[j])) baseLine = j
+      else if (sepLine === -1 && /^={7}$/.test(lines[j])) sepLine = j
+      else if (sepLine !== -1) {
+        const endMatch = /^>{7}(?: (.*))?$/.exec(lines[j])
+        if (endMatch) { endLine = j; theirsLabel = (endMatch[1] || '').trim(); break }
+      }
+    }
+    if (sepLine !== -1 && endLine !== -1) {
+      const oursEnd = baseLine !== -1 ? baseLine : sepLine
+      blocks.push({ index: blocks.length, startLine, sepLine, endLine, oursLabel, theirsLabel, ours: lines.slice(startLine + 1, oursEnd), theirs: lines.slice(sepLine + 1, endLine) })
+      i = endLine + 1
+    } else i++
+  }
+  return blocks
+}
+
+function conflictPanelHTML() {
+  if (!isWorkEditable()) return ''
+  const blocks = parseConflictBlocks(state.editFile.lines)
+  if (!blocks.length) {
+    if (!state.hadConflicts) return ''
+    return `<div class="cf-panel"><div class="cf-head"><span>✓ ${esc(tr('All conflicts resolved.'))}</span><span class="grow"></span>` +
+      `<button class="btn primary" data-act="stageResolved">${esc(tr('Stage Resolved File'))}</button></div></div>`
+  }
+  state.hadConflicts = true
+  let h = `<div class="cf-panel"><div class="cf-head"><b>${blocks.length} ${state.lang === 'zh' ? '处合并冲突' : `merge conflict${blocks.length === 1 ? '' : 's'}`}</b></div>`
+  for (const b of blocks) {
+    h += `<div class="cf-block"><div class="cf-bh"><span class="hash">L${b.startLine + 1}–L${b.endLine + 1}</span>` +
+      `<span class="grow"></span>` +
+      `<button class="btn" data-act="resolveBlock" data-idx="${b.index}" data-choice="ours">${esc(tr('Accept Current'))}</button>` +
+      `<button class="btn" data-act="resolveBlock" data-idx="${b.index}" data-choice="theirs">${esc(tr('Accept Incoming'))}</button>` +
+      `<button class="btn" data-act="resolveBlock" data-idx="${b.index}" data-choice="both">${esc(tr('Accept Both'))}</button></div>` +
+      `<div class="cf-grid"><div class="cf-side ours"><div class="cf-lbl">${esc(tr('Current Change'))}${b.oursLabel ? ' (' + esc(b.oursLabel) + ')' : ''}</div><pre>${esc(b.ours.join('\n') || ' ')}</pre></div>` +
+      `<div class="cf-side theirs"><div class="cf-lbl">${esc(tr('Incoming Change'))}${b.theirsLabel ? ' (' + esc(b.theirsLabel) + ')' : ''}</div><pre>${esc(b.theirs.join('\n') || ' ')}</pre></div></div></div>`
+  }
+  return h + '</div>'
+}
+
+function tableHTML(text, ctl, editable, filePath, fileIndex) {
   const hunks = parseDiff(text)
   if (!hunks.length) {
     if (editable) {
@@ -669,6 +873,8 @@ function tableHTML(text, ctl, editable) {
     return '<div class="note">No textual changes (binary file, mode change or rename only).</div>'
   }
   const split = state.mode === 'split'
+  const lang = detectLang(filePath)
+  const canExpand = state.stub && state.stub.kind !== 'pr' && fileIndex !== undefined && fileIndex >= 0
   const editAttrs = (lineObj) => {
     if (!editable || !lineObj || !lineObj.n) return ''
     if (!state.editFile || lineObj.n < 1 || lineObj.n > state.editFile.lines.length) return ''
@@ -683,15 +889,23 @@ function tableHTML(text, ctl, editable) {
   for (const [h, hunk] of hunks.entries()) {
     // Rows of a changed line carry where they sit, so a selection can be turned back into hunk lines.
     const at = (ks) => { const k = ks.filter((x) => x !== undefined); return ctl && k.length ? ` data-i="${ctl.i}" data-h="${h}" data-l="${k.join(',')}"` : '' }
-    out += `<tr class="hunk"><td colspan="${span}">${esc(hunk.header)}</td></tr>`
+    const expBtns = canExpand ? `<button class="hunk-btn" data-act="expandCtx" data-i="${fileIndex}" data-step="20">↕ +20</button><button class="hunk-btn" data-act="expandCtx" data-i="${fileIndex}" data-step="all">↕ ${esc(tr('All'))}</button>` : ''
+    out += `<tr class="hunk"><td colspan="${span}"><div class="hunk-bar"><span class="hunk-txt">${esc(hunk.header)}</span>${expBtns}</div></td></tr>`
     // The first row of each block carries its buttons; the lines of the whole block are what they act on.
     const seen = new Set()
+    const seenChg = new Set()
     const midCell = (...ls) => {
       if (!ctl) return ''
       const first = ls.find((l) => l && l.b && !seen.has(l.b))
       if (!first) return '<td class="mid"></td>'
       seen.add(first.b)
       return `<td class="mid">${blockButtons(ctl, h, first.b, hunk.lines.filter((l) => l.b === first.b).map((l) => l.k))}</td>`
+    }
+    const chgClass = (...ls) => {
+      const first = ls.find((l) => l && l.b && !seenChg.has(l.b))
+      if (!first) return ''
+      seenChg.add(first.b)
+      return ' class="chg-start"'
     }
     if (split) {
       for (const row of splitRows(hunk.lines)) {
@@ -701,18 +915,20 @@ function tableHTML(text, ctl, editable) {
         const hl = paired ? intraLine(left.text, right.text) : null
         const ctx = left && left.t === ' '
         const ea = editAttrs(right)
-        out += `<tr${at([left && left.t === '-' ? left.k : undefined, right && right.t === '+' ? right.k : undefined])}>` +
+        const chg = chgClass(left && left.t === '-' ? left : null, right && right.t === '+' ? right : null)
+        out += `<tr${chg}${at([left && left.t === '-' ? left.k : undefined, right && right.t === '+' ? right.k : undefined])}>` +
           `<td class="no ${ctx ? '' : left ? 'del' : 'empty'}">${left ? left.o : ''}</td>` +
-          `<td class="code ${ctx ? '' : left ? 'del' : 'empty'}">${left ? (hl ? hl.left : esc(left.text)) : ''}</td>` + midCell(left && left.t === '-' ? left : null, right && right.t === '+' ? right : null) +
+          `<td class="code ${ctx ? '' : left ? 'del' : 'empty'}">${left ? (hl ? hl.left : highlightCode(left.text, lang)) : ''}</td>` + midCell(left && left.t === '-' ? left : null, right && right.t === '+' ? right : null) +
           `<td class="no ${ctx ? '' : right ? 'add' : 'empty'}">${right ? right.n : ''}</td>` +
-          `<td class="code ${ctx ? '' : right ? 'add' : 'empty'}${ea ? ' editable' : ''}"${ea}>${right ? (hl ? hl.right : esc(right.text)) : ''}</td></tr>`
+          `<td class="code ${ctx ? '' : right ? 'add' : 'empty'}${ea ? ' editable' : ''}"${ea}>${right ? (hl ? hl.right : highlightCode(right.text, lang)) : ''}</td></tr>`
       }
     } else {
       for (const l of hunk.lines) {
         if (l.t === '\\') { out += `<tr class="meta"><td colspan="${span}">${esc(l.text)}</td></tr>`; continue }
         const cls = l.t === '+' ? 'add' : l.t === '-' ? 'del' : ''
         const ea = l.t === '-' ? '' : editAttrs(l)
-        out += `<tr${at([l.t === ' ' ? undefined : l.k])}>${midCell(l.t === ' ' ? null : l)}<td class="no ${cls}">${l.o ?? ''}</td><td class="no ${cls}">${l.n ?? ''}</td><td class="code ${cls}${ea ? ' editable' : ''}"${ea}>${esc(l.text)}</td></tr>`
+        const chg = chgClass(l.t === ' ' ? null : l)
+        out += `<tr${chg}${at([l.t === ' ' ? undefined : l.k])}>${midCell(l.t === ' ' ? null : l)}<td class="no ${cls}">${l.o ?? ''}</td><td class="no ${cls}">${l.n ?? ''}</td><td class="code ${cls}${ea ? ' editable' : ''}"${ea}>${highlightCode(l.text, lang)}</td></tr>`
       }
     }
   }
@@ -736,10 +952,11 @@ function fileHTML(file, i) {
   const editable = isWorkEditable()
   let body = ''
   if (open) {
-    if (editable && state.workEditFull) body = fullEditorHTML()
-    else if (!d || d === 'loading') body = '<div class="note">Loading diff…</div>'
-    else if (d.error) body = `<div class="note err">${esc(d.error)}</div>`
-    else body = tableHTML(d.text, stageControls(i), editable) + (d.truncated ? '<div class="note">Diff truncated.</div>' : '')
+    const cf = editable ? conflictPanelHTML() : ''
+    if (editable && state.workEditFull) body = cf + fullEditorHTML()
+    else if (!d || d === 'loading') body = cf + `<div class="note">${esc(tr('Loading diff…'))}</div>`
+    else if (d.error) body = cf + `<div class="note err">${esc(d.error)}</div>`
+    else body = cf + tableHTML(d.text, stageControls(i), editable, file.path, i) + (d.truncated ? `<div class="note">${esc(tr('Diff truncated.'))}</div>` : '')
   }
   const color = LETTER_COLOR[file.status] || 'inherit'
   const renamed = file.oldPath ? `${esc(file.oldPath)} → ` : ''
@@ -1081,19 +1298,20 @@ function commitsHTML() {
 function filesHTML() {
   const added = state.files.reduce((n, f) => n + (f.added || 0), 0)
   const removed = state.files.reduce((n, f) => n + (f.removed || 0), 0)
-  return `<div class="bar"><span class="sum">${state.files.length} file${state.files.length === 1 ? '' : 's'} changed ` +
+  return `<div class="bar"><span class="sum">${esc(filesChangedLabel(state.files.length))} ` +
     `<span class="stat-add">+${added}</span> <span class="stat-del">−${removed}</span></span>` +
-    `<label class="chk"><input type="checkbox" id="expandAll"${state.files.length && state.files.every((_, i) => state.open[i]) ? ' checked' : ''}> Expand all</label>` +
-    `<span class="seg"><button data-mode="split" class="${state.mode === 'split' ? 'on' : ''}">Split</button>` +
-    `<button data-mode="inline" class="${state.mode === 'inline' ? 'on' : ''}">Inline</button></span></div>` +
-    (state.files.length ? state.files.map(fileHTML).join('') : '<div class="note">No file changes in this pull request.</div>')
+    `<span class="seg nav-seg"><button data-act="navChange" data-dir="-1" title="${esc(tr('Previous Change'))}">↑</button><button data-act="navChange" data-dir="1" title="${esc(tr('Next Change'))}">↓</button></span>` +
+    `<label class="chk"><input type="checkbox" id="expandAll"${state.files.length && state.files.every((_, i) => state.open[i]) ? ' checked' : ''}> ${esc(tr('Expand all'))}</label>` +
+    `<span class="seg"><button data-mode="split" class="${state.mode === 'split' ? 'on' : ''}">${esc(tr('Split'))}</button>` +
+    `<button data-mode="inline" class="${state.mode === 'inline' ? 'on' : ''}">${esc(tr('Inline'))}</button></span></div>` +
+    (state.files.length ? state.files.map(fileHTML).join('') : `<div class="note">${esc(tr('No file changes in this pull request.'))}</div>`)
 }
 
 function prPageHTML() {
   const d = state.pr, p = d.pr
   const label = p.state === 'MERGED' ? 'Merged' : p.state === 'CLOSED' ? 'Closed' : p.draft ? 'Draft' : 'Open'
   const titleEdit = state.edit === 'title'
-  const tabs = [['conv', 'Conversation', state.tl ? state.tl.events.filter((e) => e.kind === 'comment' || e.kind === 'review').length : ''], ['commits', 'Commits', d.commits.length], ['files', 'Files changed', d.files.length]]
+  const tabs = [['conv', tr('Conversation'), state.tl ? state.tl.events.filter((e) => e.kind === 'comment' || e.kind === 'review').length : ''], ['commits', tr('Commits'), d.commits.length], ['files', tr('Files changed'), d.files.length]]
   return `<header><div class="titlerow">` +
     (titleEdit
       ? `<input id="titleInput" class="titleinput" value="${esc(state.draft.title)}" maxlength="256"><button class="btn primary" data-act="saveTitle"${state.busy ? ' disabled' : ''}>Save</button><button class="btn" data-act="editCancel">Cancel</button>`
@@ -1104,7 +1322,7 @@ function prPageHTML() {
     `<span class="meta-line"><span>#${p.number}</span><span>·</span><span class="person">${who(p.author)}</span><span>opened ${esc(state.tl ? ago(state.tl.createdAt) : ago(d.createdAt))} · ${state.tl ? state.tl.events.filter((e) => e.kind === 'comment').length : d.comments.length} comment${(state.tl ? state.tl.events.filter((e) => e.kind === 'comment').length : d.comments.length) === 1 ? '' : 's'}</span></span></div>` +
     `<div class="meta"><span class="branches"><code>${esc(p.base)}</code> ← <code>${esc(p.head)}</code></span>` +
     (d.mergeable === 'conflicts' ? '<span class="chip bad">Has merge conflicts</span>' : '') +
-    `<span class="grow"></span>${p.state === 'OPEN' ? `<button class="btn" data-act="checkout"${state.busy ? ' disabled' : ''}>Checkout</button>` : ''}<button class="btn" data-act="browser">Open on GitHub</button><button class="btn" data-act="refresh">Refresh</button></div>` +
+    `<span class="grow"></span>${p.state === 'OPEN' ? `<button class="btn" data-act="checkout"${state.busy ? ' disabled' : ''}>${esc(tr('Checkout'))}</button>` : ''}<button class="btn" data-act="browser">${esc(tr('Open on GitHub'))}</button><button class="btn" data-act="refresh">${esc(tr('Refresh'))}</button></div>` +
     (state.notice ? `<div class="notice ${state.notice.error ? 'err' : ''}">${esc(state.notice.text)}</div>` : '') +
     propsHTML() + `</header>` +
     `<nav class="tabs">${tabs.map(([k, t, n]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}">${t}${n !== '' ? ` <span class="cnt">${n}</span>` : ''}</button>`).join('')}</nav>` +
@@ -1139,22 +1357,43 @@ function blamePageHTML() {
   if (state.blameTab === 'history') {
     if (!state.fileHistory) return h + `<div class="note">${esc(tr('Loading…'))}</div>`
     if (!state.fileHistory.length) return h + `<div class="note">${esc(tr('No commits found for this file.'))}</div>`
+    if (state.fhCompareA) {
+      const aShort = state.fhCompareA.slice(0, 7)
+      const bLabel = state.fhCompareB === 'WORKING' ? tr('Uncommitted') : state.fhCompareB ? state.fhCompareB.slice(0, 7) : '…'
+      h += `<div class="fh-cmp-bar"><span>${esc(tr('Comparing'))}: <span class="hash">${esc(aShort)}</span> → <span class="hash">${esc(bLabel)}</span></span>` +
+        `<button class="btn" data-act="fhCmpWork">${esc(tr('Compare with Working Tree'))}</button>` +
+        `<button class="btn" data-act="fhCmpClear">${esc(tr('Clear'))}</button></div>`
+      if (state.fhCompareB) {
+        h += `<div class="fh-cmp-diff">`
+        const cd = state.fhCompareDiff
+        if (!cd || cd === 'loading') h += `<div class="note">${esc(tr('Loading…'))}</div>`
+        else if (cd.error) h += `<div class="note err">${esc(cd.error)}</div>`
+        else if (!cd.text || !cd.text.trim()) h += `<div class="note">${esc(tr('No diff for this file.'))}</div>`
+        else h += `<div class="scroll">${diffTableHTML(cd.text, -1, state.blamePath)}</div>`
+        h += `</div>`
+      }
+    }
     h += '<div class="fh-list">'
     for (const item of state.fileHistory) {
       const open = !!state.fhExpanded[item.hash]
       const diff = state.fhDiffs[item.hash]
       const stats = (item.added !== undefined || item.removed !== undefined)
         ? `<span class="stat-add">+${item.added || 0}</span> <span class="stat-del">−${item.removed || 0}</span>` : ''
+      const isA = state.fhCompareA === item.hash, isB = state.fhCompareB === item.hash
+      const cmpCls = (isA || isB) ? ' primary' : ''
+      const restoreAsk = state.fhRestoreAsk === item.hash
       h += `<div class="fh-item"><div class="fh-head" data-act="fhToggle" data-hash="${esc(item.hash)}" data-path="${esc(item.path)}">` +
         `${chevron}<span class="hash">${esc(item.short)}</span><span class="fh-sub" title="${esc(item.subject)}">${esc(item.subject)}</span>` +
         `${stats}<span class="fh-meta">${esc(item.author)} · ${esc(relTime(item.timestamp))}</span>` +
+        `<button class="btn${cmpCls}" data-act="fhCompare" data-hash="${esc(item.hash)}">${esc(isA ? 'A' : isB ? 'B' : tr('Compare'))}</button>` +
+        `<button class="btn${restoreAsk ? ' primary' : ''}" data-act="fhRestore" data-hash="${esc(item.hash)}" data-path="${esc(item.path)}">${esc(tr(restoreAsk ? 'Confirm Restore' : 'Restore'))}</button>` +
         `<button class="btn" data-act="fhBlame" data-hash="${esc(item.hash)}" data-path="${esc(item.path)}">${esc(tr('Blame here'))}</button>` +
         `<button class="btn" data-act="fhOpenCommit" data-hash="${esc(item.hash)}" data-path="${esc(item.path)}">${esc(tr('Open Commit'))}</button></div>`
       if (open) {
         if (!diff || diff === 'loading') h += `<div class="note">${esc(tr('Loading…'))}</div>`
         else if (diff.error) h += `<div class="note err">${esc(diff.error)}</div>`
         else if (!diff.text || !diff.text.trim()) h += `<div class="note">${esc(tr('No diff for this file.'))}</div>`
-        else h += `<div class="scroll">${diffTableHTML(diff.text, -1)}</div>`
+        else h += `<div class="scroll">${diffTableHTML(diff.text, -1, item.path)}</div>`
       }
       h += '</div>'
     }
@@ -1178,6 +1417,7 @@ function blamePageHTML() {
   }
   if (state.blameData.truncated) h += `<div class="note">${esc(tr('Truncated to first 5,000 lines.'))}</div>`
   const q = state.blameFilter.trim().toLowerCase()
+  const blameLang = detectLang(state.blamePath)
   let prevHash = ''
   h += '<table class="blame"><tbody>'
   for (const l of lines) {
@@ -1190,7 +1430,7 @@ function blamePageHTML() {
       `<td class="heat" style="background:${heatColor(l.heat)}"></td>` +
       `<td class="gutter ${cont ? 'cont' : ''}" title="${esc(l.short + ' ' + l.summary + ' — ' + l.author)}">${cont ? '·' : esc(who)}</td>` +
       `<td class="no">${l.line}</td>` +
-      `<td class="code">${esc(l.content || ' ')}</td></tr>`
+      `<td class="code">${l.content ? highlightCode(l.content, blameLang) : ' '}</td></tr>`
   }
   return h + '</tbody></table>'
 }
@@ -1216,13 +1456,30 @@ function graphLaneSVG(g) {
   return s
 }
 
+function graphRefsPopoverHTML() {
+  if (!state.graphRefPopOpen) return ''
+  const r = state.graphRefs || { branches: [], remoteBranches: [], tags: [] }
+  const sel = new Set(state.graphSelectedRefs)
+  const sec = (title, items) => {
+    if (!items || !items.length) return ''
+    return `<div class="rp-sec">${esc(tr(title))}</div>` + items.slice(0, 60).map((name) =>
+      `<label><input type="checkbox" data-graph-ref="${esc(name)}"${sel.has(name) ? ' checked' : ''}><span>${esc(name)}</span></label>`
+    ).join('')
+  }
+  return `<div class="ref-pop" id="graphRefPop">` +
+    (sel.size ? `<div style="margin-bottom:6px"><button class="btn" data-act="graphClearRefs">${esc(tr('Clear filter'))} (${sel.size})</button></div>` : '') +
+    sec('Local Branches', r.branches) + sec('Remote Branches', r.remoteBranches) + sec('Tags', r.tags) + `</div>`
+}
+
 function graphPageHTML() {
   const repo = (state.stub && state.stub.repoName) || ''
+  const refCnt = state.graphSelectedRefs.length
   let h = `<div class="graph-shell"><div class="atlas-bar">` +
     `<span class="path-title">${esc(tr('Commit Graph'))}${repo ? ' · ' + esc(repo) : ''}</span>` +
-    `<input class="search" id="graphQuery" style="width:280px" value="${esc(state.graphQuery)}" placeholder="${esc(tr('Search commits (message, @author, file:, change:, #sha)…'))}" />` +
-    `<span class="seg"><button data-act="graphScope" data-all="1" class="${state.graphAll ? 'on' : ''}">${esc(tr('All branches'))}</button>` +
-    `<button data-act="graphScope" data-all="0" class="${!state.graphAll ? 'on' : ''}">${esc(tr('Current branch'))}</button></span>` +
+    `<input class="search" id="graphQuery" style="width:260px" value="${esc(state.graphQuery)}" placeholder="${esc(tr('Search commits (message, @author, file:, change:, #sha)…'))}" />` +
+    `<span class="seg"><button data-act="graphScope" data-all="1" class="${!refCnt && state.graphAll ? 'on' : ''}">${esc(tr('All branches'))}</button>` +
+    `<button data-act="graphScope" data-all="0" class="${!refCnt && !state.graphAll ? 'on' : ''}">${esc(tr('Current branch'))}</button></span>` +
+    `<span class="ref-pop-wrap"><button class="btn${refCnt ? ' primary' : ''}" data-act="graphRefToggle">${esc(tr('Refs'))}${refCnt ? ` (${refCnt})` : ''}</button>${graphRefsPopoverHTML()}</span>` +
     `<button class="btn" data-act="graphRefresh">${esc(tr('Refresh'))}</button>` +
     `<span class="grow"></span>` +
     `<span class="seg"><button data-mode="split" class="${state.mode === 'split' ? 'on' : ''}">${esc(tr('Split'))}</button>` +
@@ -1242,7 +1499,7 @@ function graphPageHTML() {
         const cls = /HEAD/.test(name) ? 'head' : (typeof r === 'object' && r.category === 'remote branches') || name.includes('/') ? 'remote' : ''
         return `<span class="g-badge ${cls}">${esc(name)}</span>`
       }).join('')
-      h += `<div class="g-row ${sel}" data-act="graphSelect" data-hash="${esc(c.hash)}">` +
+      h += `<div class="g-row ${sel}" data-act="graphSelect" data-hash="${esc(c.hash)}" data-subject="${esc(c.subject || '')}" data-parent="${esc((c.parents && c.parents[0]) || '')}">` +
         `${lane}${refs ? `<span class="g-badges">${refs}</span>` : ''}` +
         `<span class="g-sub" title="${esc(c.subject)}">${esc(c.subject)}</span>` +
         `<span class="g-author">${esc(c.author)}</span>` +
@@ -1254,6 +1511,13 @@ function graphPageHTML() {
     }
   }
   h += `</div><div class="graph-inspector">`
+  if (state.graphPrompt) {
+    const p = state.graphPrompt
+    h += `<div class="g-prompt"><span>${esc(tr(p.kind === 'branch' ? 'Branch name' : 'Tag name'))} @ <span class="hash">${esc(p.hash.slice(0, 7))}</span></span>` +
+      `<input id="graphPromptInput" value="${esc(p.value)}" placeholder="${esc(tr(p.kind === 'branch' ? 'Branch name' : 'Tag name'))}" />` +
+      `<button class="btn primary" data-act="graphPromptOk">${esc(tr('Confirm'))}</button>` +
+      `<button class="btn" data-act="graphPromptCancel">${esc(tr('Cancel'))}</button></div>`
+  }
   if (!state.graphSelected) {
     h += `<div class="note">${esc(tr('Select a commit to inspect details and files.'))}</div>`
   } else if (!state.graphInfo) {
@@ -1290,17 +1554,48 @@ function graphPageHTML() {
       if (!d || d === 'loading') h += `<div class="note">${esc(tr('Loading…'))}</div>`
       else if (d.error) h += `<div class="note err">${esc(d.error)}</div>`
       else if (!d.text || !d.text.trim()) h += `<div class="note">${esc(tr('No diff for this file.'))}</div>`
-      else h += `<div class="scroll">${diffTableHTML(d.text, -1)}</div>`
+      else h += `<div class="scroll">${diffTableHTML(d.text, -1, state.graphFilePath)}</div>`
       h += '</div>'
     }
   }
   return h + '</div></div></div>'
 }
 
+/* ---------- Git Atlas: Visual Interactive Rebase Editor ---------- */
+function rebasePageHTML() {
+  const baseLabel = state.rebaseIsRoot ? 'ROOT' : (state.rebaseBase ? state.rebaseBase.slice(0, 7) : '')
+  let h = `<div class="atlas-bar">` +
+    `<span class="path-title">${esc(tr('Interactive Rebase'))}${state.rebaseBranch ? ' · ' + esc(state.rebaseBranch) : ''}</span>` +
+    (baseLabel ? `<span class="chip">${esc(baseLabel)}..HEAD</span>` : '') +
+    `<span class="grow"></span>` +
+    `<button class="btn" data-act="rebaseReset"${state.rebaseBusy ? ' disabled' : ''}>${esc(tr('Reset Plan'))}</button>` +
+    `<button class="btn primary" data-act="rebaseStart"${state.rebaseBusy || !state.rebasePlan.length ? ' disabled' : ''}>${esc(tr('Start Rebase'))}</button>` +
+    `</div><div class="rb-wrap">`
+  if (state.rebaseNotice) h += `<div class="notice ${state.rebaseNotice.error ? 'err' : ''}">${esc(state.rebaseNotice.text)}</div>`
+  if (state.rebaseLoading) return h + `<div class="note">${esc(tr('Loading…'))}</div></div>`
+  if (!state.rebasePlan.length) return h + `<div class="note">${esc(tr('No commits to rebase in this range.'))}</div></div>`
+  state.rebasePlan.forEach((c, idx) => {
+    const acts = ['pick', 'reword', 'squash', 'fixup', 'drop']
+    h += `<div class="rb-row ${c.action === 'drop' ? 'drop' : ''}" draggable="true" data-rb-idx="${idx}"><div class="rb-top">` +
+      `<span class="rb-drag" title="Drag">⋮⋮</span><span class="rb-idx">${idx + 1}</span>` +
+      `<select data-rb-act="${idx}">${acts.map((a) => `<option value="${a}"${c.action === a ? ' selected' : ''}>${a}</option>`).join('')}</select>` +
+      `<button class="btn hash" data-act="openCommit" data-hash="${esc(c.hash)}">${esc(c.short)}</button>` +
+      `<span class="rb-sub" title="${esc(c.subject)}">${esc(c.subject)}</span>` +
+      `<span class="dim" style="font-size:11.5px">${esc(c.author)} · ${esc(relTime(c.timestamp))}</span>` +
+      `<button class="btn" data-act="rbMove" data-idx="${idx}" data-dir="-1"${idx === 0 ? ' disabled' : ''}>↑</button>` +
+      `<button class="btn" data-act="rbMove" data-idx="${idx}" data-dir="1"${idx === state.rebasePlan.length - 1 ? ' disabled' : ''}>↓</button>` +
+      `</div>` +
+      (c.action === 'reword' ? `<textarea class="rb-msg" data-rb-msg="${idx}" placeholder="${esc(tr('Reword commit message…'))}">${esc(c.newMessage)}</textarea>` : '') +
+      `</div>`
+  })
+  return h + '</div>'
+}
+
 /** Lightweight read-only unified diff table used inside File History and Commit Graph inspector. */
-function diffTableHTML(text, fileIndex) {
+function diffTableHTML(text, fileIndex, filePath) {
   const hunks = parseDiff(text)
   if (!hunks.length) return `<div class="note">${esc(tr('No diff for this file.'))}</div>`
+  const lang = detectLang(filePath)
   let out = ''
   if (state.mode === 'split') {
     out += '<table class="diff split"><colgroup><col class="no"/><col/><col class="no"/><col/></colgroup>'
@@ -1308,7 +1603,7 @@ function diffTableHTML(text, fileIndex) {
       out += `<tr class="hunk"><td colspan="4">${esc(hk.header)}</td></tr>`
       for (const r of splitRows(hk.lines)) {
         const L = r.left, R = r.right
-        let lHtml = L ? esc(L.text) : '', rHtml = R ? esc(R.text) : ''
+        let lHtml = L ? highlightCode(L.text, lang) : '', rHtml = R ? highlightCode(R.text, lang) : ''
         if (L && R && L.t === '-' && R.t === '+') { const pair = intraLine(L.text, R.text); lHtml = pair.left; rHtml = pair.right }
         out += `<tr><td class="no ${L && L.t === '-' ? 'del' : ''}">${L && L.o != null ? L.o : ''}</td>` +
           `<td class="code ${L ? (L.t === '-' ? 'del' : '') : 'empty'}">${lHtml}</td>` +
@@ -1323,7 +1618,7 @@ function diffTableHTML(text, fileIndex) {
     out += `<tr class="hunk"><td colspan="3">${esc(hk.header)}</td></tr>`
     for (const l of hk.lines) {
       const cls = l.t === '+' ? 'add' : l.t === '-' ? 'del' : ''
-      out += `<tr><td class="no ${cls}">${l.o != null ? l.o : ''}</td><td class="no ${cls}">${l.n != null ? l.n : ''}</td><td class="code ${cls}">${esc((l.t === ' ' ? ' ' : l.t) + l.text)}</td></tr>`
+      out += `<tr><td class="no ${cls}">${l.o != null ? l.o : ''}</td><td class="no ${cls}">${l.n != null ? l.n : ''}</td><td class="code ${cls}">${esc(l.t === ' ' ? ' ' : l.t)}${highlightCode(l.text, lang)}</td></tr>`
     }
   }
   return out + '</table>'
@@ -1335,6 +1630,7 @@ function render() {
   const kind = state.stub && state.stub.kind
   if (kind === 'blame') { app.innerHTML = blamePageHTML(); return }
   if (kind === 'graph') { app.innerHTML = graphPageHTML(); return }
+  if (kind === 'rebase') { app.innerHTML = rebasePageHTML(); return }
   const isPr = kind === 'pr'
   if (!(isPr ? state.pr : state.info)) { app.innerHTML = '<div class="skel"><span class="sk" style="width:55%;height:20px"></span><span class="sk" style="width:35%;height:12px"></span><span class="sk" style="width:100%;height:64px;border-radius:10px"></span><span class="sk" style="width:100%;height:120px;border-radius:10px"></span></div>'; return }
   const scroll = window.scrollY
@@ -1345,15 +1641,16 @@ function render() {
     const editable = isWorkEditable()
     const badge = editable ? saveBadgeInfo() : null
     const badgeHTML = badge ? `<span id="saveBadge" class="save-badge${badge.cls ? ' ' + badge.cls : ''}"${state.editFile && state.editFile.saveError ? ` title="${esc(state.editFile.saveError)}"` : ''}>${esc(badge.text)}</span>` : ''
+    const navHTML = !state.workEditFull ? `<span class="seg nav-seg"><button data-act="navChange" data-dir="-1" title="${esc(tr('Previous Change'))}">↑</button><button data-act="navChange" data-dir="1" title="${esc(tr('Next Change'))}">↓</button></span>` : ''
     app.innerHTML = commitHeaderHTML() +
-      `<div class="bar"><span class="sum">${state.files.length} file${state.files.length === 1 ? '' : 's'} changed ` +
+      `<div class="bar"><span class="sum">${esc(filesChangedLabel(state.files.length))} ` +
       `<span class="stat-add">+${added}</span> <span class="stat-del">−${removed}</span></span>` +
-      badgeHTML +
+      badgeHTML + navHTML +
       `<span class="seg"><button data-mode="split" class="${!state.workEditFull && state.mode === 'split' ? 'on' : ''}">${esc(tr('Split'))}</button>` +
       `<button data-mode="inline" class="${!state.workEditFull && state.mode === 'inline' ? 'on' : ''}">${esc(tr('Inline'))}</button>` +
       (editable ? `<button data-mode="edit" class="${state.workEditFull ? 'on' : ''}">${esc(tr('Edit File'))}</button>` : '') +
       `</span></div>` +
-      (state.files.length ? state.files.map(fileHTML).join('') : '<div class="note">No file changes in this commit.</div>')
+      (state.files.length ? state.files.map(fileHTML).join('') : `<div class="note">${esc(tr('No file changes in this commit.'))}</div>`)
     const fullTa = document.getElementById('fullFileEditor')
     const fullGutter = document.getElementById('fullEditorGutter')
     if (fullTa && fullGutter) {
@@ -1367,6 +1664,7 @@ async function loadFile(i) {
   if (state.diffs[i]) return
   state.diffs[i] = 'loading'
   const token = state.token
+  const ctxArg = state.diffContext[i] !== undefined ? { context: state.diffContext[i] } : {}
   try {
     if (state.stub.kind === 'pr') {
       // One request for the whole pull request, shared by every file; the worker splits it per path.
@@ -1374,13 +1672,13 @@ async function loadFile(i) {
       const all = await state.prDiffs
       state.diffs[i] = { text: all.files[state.files[i].path] || '', truncated: all.truncated }
     } else if (state.stub.kind === 'work') {
-      const d = await request('scm.diff', { path: state.files[i].path })
+      const d = await request('scm.diff', { path: state.files[i].path, ...ctxArg })
       state.diffs[i] = d
       // The same hunks, with the ids the worker needs to stage them. An untracked file or a truncated diff has none.
       state.hunks[i] = null
       if (!d.truncated) {
         try {
-          const { hunks } = await request('scm.hunks', { path: state.files[i].path })
+          const { hunks } = await request('scm.hunks', { path: state.files[i].path, ...ctxArg })
           const shown = parseDiff(d.text).map((x) => x.header)
           if (hunks.length && hunks.length === shown.length && hunks.every((x, n) => x.header === shown[n])) state.hunks[i] = hunks
         } catch (e) { /* no line staging for this file */ }
@@ -1415,7 +1713,7 @@ async function loadFile(i) {
       state.files[i].added = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length
       state.files[i].removed = lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length
       state.files[i].status = /^new file mode/m.test(d.text) || /^--- \/dev\/null/m.test(d.text) ? 'A' : /^deleted file mode/m.test(d.text) ? 'D' : 'M'
-    } else state.diffs[i] = await request(state.stub.kind === 'compare' ? 'scm.compareFileDiff' : state.stub.kind === 'range' ? 'scm.rangeFileDiff' : 'scm.commitFileDiff', { path: state.files[i].path })
+    } else state.diffs[i] = await request(state.stub.kind === 'compare' ? 'scm.compareFileDiff' : state.stub.kind === 'range' ? 'scm.rangeFileDiff' : 'scm.commitFileDiff', { path: state.files[i].path, ...ctxArg })
   }
   catch (e) { state.diffs[i] = { error: (e && e.message) || String(e) } }
   if (token === state.token) render()
@@ -1499,6 +1797,23 @@ async function loadBlameAndHistory(token) {
   render()
 }
 
+async function loadGraphRefs(token) {
+  if (state.graphRefs) return
+  try {
+    const [br, rf] = await Promise.all([
+      request('scm.branches').catch(() => ({ branches: [] })),
+      request('scm.refs').catch(() => ({ remoteBranches: [], tags: [] }))
+    ])
+    if (token !== state.token) return
+    state.graphRefs = {
+      branches: (br.branches || []).map((b) => b.name),
+      remoteBranches: rf.remoteBranches || [],
+      tags: rf.tags || []
+    }
+    if (state.graphRefPopOpen) render()
+  } catch (e) { /* best effort */ }
+}
+
 async function loadGraphData(token) {
   state.graphLoading = true
   render()
@@ -1511,7 +1826,10 @@ async function loadGraphData(token) {
       state.graphLanes = []
       state.graphHasMore = !!res.hasMore
     } else {
-      const res = await request('scm.log', { limit: state.graphLimit, all: state.graphAll })
+      const logInput = state.graphSelectedRefs.length
+        ? { limit: state.graphLimit, all: false, refs: state.graphSelectedRefs }
+        : { limit: state.graphLimit, all: state.graphAll }
+      const res = await request('scm.log', logInput)
       if (token !== state.token) return
       state.graphCommits = res.commits || []
       state.graphLanes = res.graph || []
@@ -1526,6 +1844,43 @@ async function loadGraphData(token) {
   } catch (e) {
     state.graphLoading = false
     if (token === state.token) { state.error = errText(e); render() }
+  }
+}
+
+async function loadRebaseData(token) {
+  state.rebaseLoading = true
+  state.rebaseNotice = null
+  render()
+  try {
+    const res = await request('scm.rebaseCommits', { base: state.stub.base })
+    if (token !== state.token) return
+    state.rebaseBase = res.base
+    state.rebaseIsRoot = !!res.isRoot
+    state.rebaseBranch = res.branch || null
+    state.rebasePlan = (res.commits || []).map((c) => ({
+      hash: c.hash, short: c.short, subject: c.subject, message: c.message || c.subject,
+      author: c.author, timestamp: c.timestamp, action: 'pick', newMessage: c.message || c.subject
+    }))
+    state.rebaseLoading = false
+    render()
+  } catch (e) {
+    state.rebaseLoading = false
+    if (token === state.token) { state.error = errText(e); render() }
+  }
+}
+
+async function loadFhCompare(token) {
+  if (!state.fhCompareA || !state.fhCompareB) return
+  state.fhCompareDiff = 'loading'
+  render()
+  try {
+    const input = state.fhCompareB === 'WORKING'
+      ? { from: state.fhCompareA, path: state.blamePath }
+      : { from: state.fhCompareA, to: state.fhCompareB, path: state.blamePath }
+    const d = await orca.plugin.request('scm.compareFileDiff', { workspaceId: state.stub.workspaceId, ...input })
+    if (token === state.token) { state.fhCompareDiff = d; render() }
+  } catch (e) {
+    if (token === state.token) { state.fhCompareDiff = { error: errText(e) }; render() }
   }
 }
 
@@ -1578,7 +1933,7 @@ async function show(stub) {
   const token = ++state.token
   state.stub = stub
   if (same) { try { await fetchPr(token); render() } catch (e) { state.notice = { error: true, text: errText(e) }; render() } return }
-  Object.assign(state, { info: null, pr: null, prDiffs: null, files: [], workEditFull: false, editFile: null, diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null }, freshPr(), freshAtlas())
+  Object.assign(state, { info: null, pr: null, prDiffs: null, files: [], workEditFull: false, editFile: null, hadConflicts: false, diffContext: {}, changeCursor: -1, diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null }, freshPr(), freshAtlas())
   render()
   try {
     if (stub.kind === 'blame') {
@@ -1591,6 +1946,10 @@ async function show(stub) {
     if (stub.kind === 'graph') {
       state.graphAll = stub.all !== false
       await loadGraphData(token)
+      return
+    }
+    if (stub.kind === 'rebase') {
+      await loadRebaseData(token)
       return
     }
     if (stub.kind === 'pr') {
@@ -1629,7 +1988,8 @@ async function applyEdits(i, action, edits) {
     if (!saved) return
   }
   try {
-    await request('scm.hunkApply', { path: state.files[i].path, action, edits })
+    const ctxArg = state.diffContext[i] !== undefined ? { context: state.diffContext[i] } : {}
+    await request('scm.hunkApply', { path: state.files[i].path, action, edits, ...ctxArg })
     toast(STAGE_WORDS[action][0] + (edits.some((x) => x.lines) ? ' the selected lines.' : ' the change.'))
   } catch (err) { toast(errText(err), true) }
   // The diff shown is now stale in either case: a failed apply usually means the file changed underneath it.
@@ -1660,6 +2020,61 @@ function selectedChanges(target) {
 }
 
 document.addEventListener('contextmenu', (e) => {
+  const grow = e.target.closest && e.target.closest('.g-row[data-hash]')
+  if (grow && state.stub && state.stub.kind === 'graph') {
+    e.preventDefault()
+    closeMenu()
+    const hash = grow.dataset.hash, subj = grow.dataset.subject || '', parent = grow.dataset.parent || ''
+    const menu = document.createElement('div')
+    menu.className = 'cmenu'; menu.id = 'cmenu'
+    menu.innerHTML =
+      `<button data-gcm="openDiff">${esc(tr('Open Commit Diff'))}</button>` +
+      `<button data-gcm="cmpWork">${esc(tr('Compare with Working Tree'))}</button>` +
+      `<button data-gcm="rebaseFrom">${esc(tr('Interactive Rebase from Parent…'))}</button><hr>` +
+      `<button data-gcm="copySha">${esc(tr('Copy SHA'))}</button>` +
+      `<button data-gcm="copyMsg">${esc(tr('Copy Commit Message'))}</button><hr>` +
+      `<button data-gcm="branch">${esc(tr('Create Branch Here…'))}</button>` +
+      `<button data-gcm="tag">${esc(tr('Create Tag Here…'))}</button><hr>` +
+      `<button data-gcm="cherry-pick">${esc(tr('Cherry-pick'))}</button>` +
+      `<button data-gcm="revert">${esc(tr('Revert Commit'))}</button>` +
+      `<button data-gcm="rebase">${esc(tr('Rebase Current Branch Onto Here'))}</button>` +
+      `<button data-gcm="checkout">${esc(tr('Checkout Detached'))}</button><hr>` +
+      `<button data-gcm="reset-soft">${esc(tr('Reset Branch Here (Soft)'))}</button>` +
+      `<button data-gcm="reset-mixed">${esc(tr('Reset Branch Here (Mixed)'))}</button>` +
+      `<button data-gcm="reset-hard" class="warn">${esc(tr('Reset Branch Here (Hard)'))}</button>`
+    document.body.appendChild(menu)
+    menu.style.left = Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 6) + 'px'
+    menu.style.top = Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 6) + 'px'
+    menu.addEventListener('mousedown', (ev) => ev.preventDefault())
+    menu.addEventListener('click', async (ev) => {
+      const b = ev.target.closest('[data-gcm]')
+      if (!b) return
+      const actName = b.dataset.gcm
+      if (actName === 'reset-hard' && !b.classList.contains('sure')) {
+        b.classList.add('sure'); b.textContent = tr('Click again to hard reset'); b.style.color = 'var(--del)'; return
+      }
+      closeMenu()
+      try {
+        if (actName === 'openDiff') await request('scm.commitDiffOpen', { hash })
+        else if (actName === 'cmpWork') await request('scm.compareOpen', { from: hash, fromLabel: hash.slice(0, 7), toLabel: 'Working Tree' })
+        else if (actName === 'rebaseFrom') await request('scm.rebaseOpen', { base: parent || 'ROOT' })
+        else if (actName === 'copySha') { await request('scm.copy', { text: hash }); toast(tr('SHA copied.')) }
+        else if (actName === 'copyMsg') { await request('scm.copy', { text: subj }); toast(tr('Copy Commit Message')) }
+        else if (actName === 'branch' || actName === 'tag') {
+          state.graphPrompt = { kind: actName, hash, value: '' }
+          render()
+          document.getElementById('graphPromptInput')?.focus()
+        } else if (actName.startsWith('reset-')) {
+          await request('scm.commitAction', { hash, action: 'reset', mode: actName.slice(6) })
+          toast('OK'); loadGraphData(state.token)
+        } else {
+          await request('scm.commitAction', { hash, action: actName })
+          toast('OK'); loadGraphData(state.token)
+        }
+      } catch (err) { toast(errText(err), true) }
+    })
+    return
+  }
   const table = e.target.closest('table.diff.pick')
   if (!table || state.stub.kind !== 'work') return
   e.preventDefault()
@@ -1759,6 +2174,152 @@ document.addEventListener('click', async (e) => {
         state.workEditFull = true
         render()
         document.getElementById('fullFileEditor')?.focus()
+      }
+      return
+    }
+    if (a === 'expandCtx') {
+      e.stopPropagation()
+      const idx = Number(act_.dataset.i)
+      const step = act_.dataset.step
+      if (isWorkEditable()) await flushAutoSave()
+      state.diffContext[idx] = step === 'all' ? 99999 : (state.diffContext[idx] || 3) + Number(step || 20)
+      delete state.diffs[idx]
+      render()
+      await loadFile(idx)
+      return
+    }
+    if (a === 'navChange') {
+      const dir = Number(act_.dataset.dir) || 1
+      const rows = [...document.querySelectorAll('tr.chg-start')]
+      if (!rows.length) return
+      document.querySelectorAll('tr.chg-focus').forEach((r) => r.classList.remove('chg-focus'))
+      state.changeCursor = state.changeCursor < 0
+        ? (dir > 0 ? 0 : rows.length - 1)
+        : (state.changeCursor + dir + rows.length) % rows.length
+      const targetRow = rows[state.changeCursor]
+      targetRow.classList.add('chg-focus')
+      targetRow.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      return
+    }
+    if (a === 'resolveBlock') {
+      if (!isWorkEditable()) return
+      const idx = Number(act_.dataset.idx), choice = act_.dataset.choice
+      const ef = state.editFile
+      const blocks = parseConflictBlocks(ef.lines)
+      const blk = blocks[idx]
+      if (!blk) return
+      pushUndo(ef, blk.startLine + 1, 0, true)
+      const rep = choice === 'ours' ? blk.ours : choice === 'theirs' ? blk.theirs : [...blk.ours, ...blk.theirs]
+      ef.lines.splice(blk.startLine, blk.endLine - blk.startLine + 1, ...rep)
+      ef.dirtyDiff = true
+      const saved = await flushAutoSave()
+      if (saved) await refreshWorkDiff()
+      return
+    }
+    if (a === 'stageResolved') {
+      if (!isWorkEditable()) return
+      const saved = await flushAutoSave()
+      if (!saved) return
+      try {
+        await orca.plugin.request('scm.stage', { workspaceId: state.stub.workspaceId, paths: [state.editFile.path] })
+        state.hadConflicts = false
+        toast(tr('Saved'))
+        await refreshWorkDiff()
+      } catch (err) { toast(errText(err), true) }
+      return
+    }
+    if (a === 'fhCompare') {
+      e.stopPropagation()
+      const hash = act_.dataset.hash
+      if (!state.fhCompareA || (state.fhCompareA && state.fhCompareB)) {
+        state.fhCompareA = hash; state.fhCompareB = null; state.fhCompareDiff = null; render()
+      } else if (state.fhCompareA === hash) {
+        state.fhCompareA = null; state.fhCompareB = null; state.fhCompareDiff = null; render()
+      } else {
+        // Order older -> newer using list index (fileHistory is newest first).
+        const idxA = (state.fileHistory || []).findIndex((x) => x.hash === state.fhCompareA)
+        const idxB = (state.fileHistory || []).findIndex((x) => x.hash === hash)
+        if (idxA !== -1 && idxB !== -1 && idxA < idxB) { state.fhCompareB = state.fhCompareA; state.fhCompareA = hash }
+        else state.fhCompareB = hash
+        loadFhCompare(state.token)
+      }
+      return
+    }
+    if (a === 'fhCmpWork') {
+      state.fhCompareB = 'WORKING'
+      loadFhCompare(state.token)
+      return
+    }
+    if (a === 'fhCmpClear') {
+      state.fhCompareA = null; state.fhCompareB = null; state.fhCompareDiff = null; render(); return
+    }
+    if (a === 'fhRestore') {
+      e.stopPropagation()
+      const hash = act_.dataset.hash, path = act_.dataset.path || state.blamePath
+      if (state.fhRestoreAsk !== hash) { state.fhRestoreAsk = hash; render(); return }
+      state.fhRestoreAsk = null
+      try {
+        await orca.plugin.request('scm.restoreFileAt', { workspaceId: state.stub.workspaceId, hash, path })
+        toast(tr('File restored to selected revision.'))
+      } catch (err) { toast(errText(err), true) }
+      render()
+      return
+    }
+    if (a === 'graphRefToggle') {
+      state.graphRefPopOpen = !state.graphRefPopOpen
+      render()
+      if (state.graphRefPopOpen) loadGraphRefs(state.token)
+      return
+    }
+    if (a === 'graphClearRefs') {
+      state.graphSelectedRefs = []
+      state.graphRefPopOpen = false
+      loadGraphData(state.token)
+      return
+    }
+    if (a === 'graphPromptCancel') { state.graphPrompt = null; render(); return }
+    if (a === 'graphPromptOk') {
+      const p = state.graphPrompt
+      const name = (document.getElementById('graphPromptInput')?.value || p?.value || '').trim()
+      if (!p || !name) return
+      state.graphPrompt = null
+      try {
+        await request('scm.commitAction', { hash: p.hash, action: p.kind, name })
+        toast('OK')
+        state.graphRefs = null
+        loadGraphData(state.token)
+      } catch (err) { toast(errText(err), true); render() }
+      return
+    }
+    if (a === 'rbMove') {
+      const idx = Number(act_.dataset.idx), dir = Number(act_.dataset.dir)
+      const next = idx + dir
+      if (next >= 0 && next < state.rebasePlan.length) {
+        const [item] = state.rebasePlan.splice(idx, 1)
+        state.rebasePlan.splice(next, 0, item)
+        render()
+      }
+      return
+    }
+    if (a === 'rebaseReset') { loadRebaseData(state.token); return }
+    if (a === 'rebaseStart') {
+      if (state.rebaseBusy || !state.rebasePlan.length) return
+      state.rebaseBusy = true; state.rebaseNotice = null; render()
+      try {
+        const entries = state.rebasePlan.map((c) => c.action === 'reword' ? { hash: c.hash, action: c.action, message: c.newMessage } : { hash: c.hash, action: c.action })
+        const res = await request('scm.interactiveRebase', { base: state.rebaseBase, entries })
+        state.rebaseBusy = false
+        if (res.conflicts) {
+          state.rebaseNotice = { error: true, text: tr('Rebase paused with merge conflicts — resolve them in Changes, then click Continue.') }
+          render()
+        } else {
+          toast(tr('Interactive rebase completed.'))
+          await loadRebaseData(state.token)
+        }
+      } catch (err) {
+        state.rebaseBusy = false
+        state.rebaseNotice = { error: true, text: errText(err) }
+        render()
       }
       return
     }
@@ -1869,7 +2430,7 @@ document.addEventListener('click', async (e) => {
       }
       return
     }
-    if (a === 'graphScope') { state.graphAll = act_.dataset.all === '1'; loadGraphData(state.token); return }
+    if (a === 'graphScope') { state.graphAll = act_.dataset.all === '1'; state.graphSelectedRefs = []; state.graphRefPopOpen = false; loadGraphData(state.token); return }
     if (a === 'graphRefresh') { loadGraphData(state.token); return }
     if (a === 'graphMore') { state.graphLimit += 120; loadGraphData(state.token); return }
     if (a === 'graphSelect') { selectGraphCommit(act_.dataset.hash, state.token); return }
@@ -1979,6 +2540,11 @@ document.addEventListener('input', (e) => {
     if (inp) { inp.focus(); inp.setSelectionRange(pos, pos) }
   } else if (t.id === 'graphQuery') {
     state.graphQuery = t.value
+  } else if (t.id === 'graphPromptInput' && state.graphPrompt) {
+    state.graphPrompt.value = t.value
+  } else if (t.dataset && t.dataset.rbMsg !== undefined) {
+    const idx = Number(t.dataset.rbMsg)
+    if (state.rebasePlan[idx]) state.rebasePlan[idx].newMessage = t.value
   }
 })
 
@@ -2132,6 +2698,12 @@ document.addEventListener('keydown', async (e) => {
   if (e.target && e.target.id === 'graphQuery' && e.key === 'Enter') {
     e.preventDefault()
     loadGraphData(state.token)
+  } else if (e.target && e.target.id === 'graphPromptInput' && e.key === 'Enter') {
+    e.preventDefault()
+    document.querySelector('[data-act="graphPromptOk"]')?.click()
+  } else if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.target?.closest?.('input,textarea,[contenteditable]')) {
+    const btn = document.querySelector(`[data-act="navChange"][data-dir="${e.key === 'ArrowDown' ? '1' : '-1'}"]`)
+    if (btn) { e.preventDefault(); btn.click() }
   } else if (state.stub && state.stub.kind === 'graph' && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement?.tagName !== 'INPUT') {
     const idx = state.graphCommits.findIndex((c) => c.hash === state.graphSelected)
     if (idx === -1) return
@@ -2147,11 +2719,52 @@ document.addEventListener('change', (e) => {
   if (t.name === 'rev') state.draft.reviewEvent = t.value
   else if (t.id === 'mergeMethod') state.mergeMethod = t.value
   else if (t.id === 'deleteBranch') state.deleteBranch = t.checked
-  else if (t.id === 'expandAll') {
+  else if (t.dataset && t.dataset.graphRef !== undefined) {
+    const name = t.dataset.graphRef
+    const set = new Set(state.graphSelectedRefs)
+    if (t.checked) set.add(name); else set.delete(name)
+    state.graphSelectedRefs = [...set]
+    loadGraphData(state.token)
+  } else if (t.dataset && t.dataset.rbAct !== undefined) {
+    const idx = Number(t.dataset.rbAct)
+    if (state.rebasePlan[idx]) { state.rebasePlan[idx].action = t.value; render() }
+  } else if (t.id === 'expandAll') {
     state.files.forEach((_, i) => { state.open[i] = t.checked })
     render()
     if (t.checked) loadOpenFiles()
   }
+})
+
+let rbDragIdx = -1
+document.addEventListener('dragstart', (e) => {
+  const row = e.target && e.target.closest && e.target.closest('.rb-row[data-rb-idx]')
+  if (!row) return
+  rbDragIdx = Number(row.dataset.rbIdx)
+  if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(rbDragIdx)) }
+})
+document.addEventListener('dragover', (e) => {
+  const row = e.target && e.target.closest && e.target.closest('.rb-row[data-rb-idx]')
+  if (!row || rbDragIdx < 0) return
+  e.preventDefault()
+  document.querySelectorAll('.rb-row.drag-over').forEach((r) => r.classList.remove('drag-over'))
+  row.classList.add('drag-over')
+})
+document.addEventListener('drop', (e) => {
+  const row = e.target && e.target.closest && e.target.closest('.rb-row[data-rb-idx]')
+  document.querySelectorAll('.rb-row.drag-over').forEach((r) => r.classList.remove('drag-over'))
+  if (!row || rbDragIdx < 0) { rbDragIdx = -1; return }
+  e.preventDefault()
+  const to = Number(row.dataset.rbIdx)
+  if (to !== rbDragIdx && to >= 0 && to < state.rebasePlan.length) {
+    const [item] = state.rebasePlan.splice(rbDragIdx, 1)
+    state.rebasePlan.splice(to, 0, item)
+    render()
+  }
+  rbDragIdx = -1
+})
+document.addEventListener('dragend', () => {
+  rbDragIdx = -1
+  document.querySelectorAll('.rb-row.drag-over').forEach((r) => r.classList.remove('drag-over'))
 })
 
 function parseStub(text) {
@@ -2160,6 +2773,7 @@ function parseStub(text) {
     if (!stub || stub.v !== 1 || typeof stub.workspaceId !== 'string') return null
     if (stub.kind === 'blame') return typeof stub.path === 'string' && stub.path.length > 0 && stub.path.length < 1024 && !stub.path.startsWith('-') ? stub : null
     if (stub.kind === 'graph') return stub
+    if (stub.kind === 'rebase') return stub.base === 'ROOT' || /^[0-9a-f]{7,40}$/i.test(String(stub.base || '')) ? stub : null
     if (stub.kind === 'pr') return Number.isInteger(stub.number) && stub.number > 0 ? stub : null
     if (stub.kind === 'work') return typeof stub.path === 'string' && stub.path.length > 0 && stub.path.length < 1024 && !stub.path.startsWith('-') ? stub : null
     if (stub.kind === 'compare') return /^[0-9a-f]{40}$/i.test(stub.from) && (stub.to == null || /^[0-9a-f]{40}$/i.test(stub.to)) ? stub : null

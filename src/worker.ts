@@ -3,7 +3,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
-  appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync,
+  appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync,
   type Stats
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -33,6 +33,7 @@ import {
 } from './history'
 import { assertSafeCompareRef, buildSearchLogArgs, parseSearchQuery } from './search'
 import { FILE_HISTORY_FORMAT, parseFileHistory, parsePorcelainBlame } from './blame'
+import { buildRebaseTodo, parseReflog, REFLOG_FORMAT } from './rebase'
 
 const MAX_DIFF_BYTES = 200_000
 const MAX_EDIT_BYTES = 2_000_000
@@ -336,15 +337,22 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('scm.status', async ({ workspaceId }) => status(await folder(workspaceId)))
 
-  orca.panels.handle('scm.diff', async ({ workspaceId, path, staged }) => {
+  const diffContextArgs = (context?: number): string[] => {
+    if (context === undefined || context === null) return []
+    const n = Math.min(99_999, Math.max(0, Math.trunc(Number(context))))
+    return Number.isFinite(n) ? [`-U${n}`] : []
+  }
+
+  orca.panels.handle('scm.diff', async ({ workspaceId, path, staged, context }) => {
     assertSafePaths([path])
     const cwd = await folder(workspaceId)
+    const ctx = diffContextArgs(context)
     const tracked = await git(cwd, ['ls-files', '--error-unmatch', '--', path], [0, 1])
     // An untracked file has no index entry, so diff it against nothing (exit 1 means "differs").
     const result =
       tracked.code !== 0 && !staged
-        ? await git(cwd, ['diff', '--no-color', '--no-index', '--', '/dev/null', path], [0, 1])
-        : await git(cwd, ['diff', '--no-color', ...(staged ? ['--cached'] : []), '--', path])
+        ? await git(cwd, ['diff', '--no-color', ...ctx, '--no-index', '--', '/dev/null', path], [0, 1])
+        : await git(cwd, ['diff', '--no-color', ...ctx, ...(staged ? ['--cached'] : []), '--', path])
     const truncated = result.stdout.length > MAX_DIFF_BYTES
     return { text: truncated ? result.stdout.slice(0, MAX_DIFF_BYTES) : result.stdout, truncated }
   })
@@ -459,11 +467,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   /** One tracked file's diff, parsed. `staged` picks index-vs-HEAD instead of worktree-vs-index. */
-  async function fileHunks(cwd: string, path: string, staged: boolean) {
+  async function fileHunks(cwd: string, path: string, staged: boolean, context?: number) {
     const out = await git(cwd, [
       'diff',
       '--no-color',
       '--no-ext-diff',
+      ...diffContextArgs(context),
       ...(staged ? ['--cached'] : []),
       '--',
       path
@@ -471,13 +480,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     return parseHunks(out.stdout)
   }
 
-  orca.panels.handle('scm.hunks', async ({ workspaceId, path, staged }) => {
+  orca.panels.handle('scm.hunks', async ({ workspaceId, path, staged, context }) => {
     assertSafePaths([path])
-    const parsed = await fileHunks(await folder(workspaceId), path, staged)
+    const parsed = await fileHunks(await folder(workspaceId), path, staged, context)
     return { hunks: parsed.hunks.map(({ id, header, lines }) => ({ id, header, lines })) }
   })
 
-  orca.panels.handle('scm.hunkApply', ({ workspaceId, path, staged, id, action, lines, edits }) => {
+  orca.panels.handle('scm.hunkApply', ({ workspaceId, path, staged, context, id, action, lines, edits }) => {
     assertSafePaths([path])
     // Each action only makes sense on one side of the index; refuse the rest instead of guessing.
     const valid =
@@ -493,7 +502,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       throw coded('invalid_params', 'Choose at least one change.')
     }
     return mutate(workspaceId, async (cwd) => {
-      const parsed = await fileHunks(cwd, path, staged)
+      const parsed = await fileHunks(cwd, path, staged, context)
       const reverse = action !== 'stage'
       const patch = buildSelectionPatch(parsed, list, reverse)
       if (patch === null) throw coded('conflict', 'This change was edited since it was shown. Refresh and try again.')
@@ -1164,12 +1173,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { files: parseChanges((await git(cwd, ['diff', '--raw', '--numstat', '-z', '-M', '-C', `${ref}...${from}`, '--'])).stdout) }
   })
 
-  orca.panels.handle('scm.rangeFileDiff', async ({ workspaceId, base, head, path }) => {
+  orca.panels.handle('scm.rangeFileDiff', async ({ workspaceId, base, head, path, context }) => {
     assertSafePaths([path])
     const cwd = await folder(workspaceId)
     const ref = await rangeRef(cwd, base)
     const from = await localHeadRef(cwd, head)
-    const out = await git(cwd, ['diff', '--no-color', '--no-ext-diff', '-M', `${ref}...${from}`, '--', path])
+    const out = await git(cwd, ['diff', '--no-color', '--no-ext-diff', ...diffContextArgs(context), '-M', `${ref}...${from}`, '--', path])
     const truncated = out.stdout.length > MAX_DIFF_BYTES
     return { text: truncated ? out.stdout.slice(0, MAX_DIFF_BYTES) : out.stdout, truncated }
   })
@@ -1748,16 +1757,17 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { files: parseChanges(out.stdout) }
   })
 
-  orca.panels.handle('scm.commitFileDiff', async ({ workspaceId, hash, path }) => {
+  orca.panels.handle('scm.commitFileDiff', async ({ workspaceId, hash, path, context }) => {
     assertSafeHash(hash)
     assertSafePaths([path])
     const cwd = await folder(workspaceId)
     const parent = await firstParent(cwd, hash)
+    const ctx = diffContextArgs(context)
     const out = await git(
       cwd,
       parent
-        ? ['diff', '--no-color', '--no-ext-diff', '-M', parent, hash, '--', path]
-        : ['diff-tree', '-p', '--root', '--no-commit-id', '--no-color', '--no-ext-diff', hash, '--', path]
+        ? ['diff', '--no-color', '--no-ext-diff', ...ctx, '-M', parent, hash, '--', path]
+        : ['diff-tree', '-p', '--root', '--no-commit-id', '--no-color', '--no-ext-diff', ...ctx, hash, '--', path]
     )
     const truncated = out.stdout.length > MAX_DIFF_BYTES
     return { text: truncated ? out.stdout.slice(0, MAX_DIFF_BYTES) : out.stdout, truncated }
@@ -1832,13 +1842,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { opened: true as const }
   })
 
-  orca.panels.handle('scm.log', async ({ workspaceId, limit, skip, all }) => {
+  orca.panels.handle('scm.log', async ({ workspaceId, limit, skip, all, refs }) => {
     const cwd = await folder(workspaceId)
     const n = Math.min(Math.max(Math.trunc(limit) || 30, 1), 500)
     const s = Math.max(Math.trunc(skip) || 0, 0)
-    // "Auto" shows the current branch and what it tracks; "All" shows every ref.
+    // Explicit refs filter (multi-branch/tag), else "All" walks every ref, else "Auto" shows HEAD and its upstream.
     let revisions = ['--all']
-    if (!all) {
+    if (Array.isArray(refs) && refs.length > 0) {
+      revisions = refs.slice(0, 50).map((r) => assertSafeCompareRef(String(r)))
+    } else if (!all) {
       const upstream = await git(cwd, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], [0, 128])
       revisions = ['HEAD', ...(upstream.code === 0 ? [upstream.stdout.trim()] : [])]
     }
@@ -1931,24 +1943,26 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { files: parseChanges((await git(cwd, ['diff', '--raw', '--numstat', '-z', '-M', '-C', from, ...(to ? [to] : []), '--'])).stdout) }
   })
 
-  orca.panels.handle('scm.compareFileDiff', async ({ workspaceId, from, to, path }) => {
+  orca.panels.handle('scm.compareFileDiff', async ({ workspaceId, from, to, path, context }) => {
     assertSafeHash(from)
     if (to !== undefined) assertSafeHash(to)
     assertSafePaths([path])
     const cwd = await folder(workspaceId)
-    const out = await git(cwd, ['diff', '--no-color', '--no-ext-diff', '-M', from, ...(to ? [to] : []), '--', path])
+    const out = await git(cwd, ['diff', '--no-color', '--no-ext-diff', ...diffContextArgs(context), '-M', from, ...(to ? [to] : []), '--', path])
     const truncated = out.stdout.length > MAX_DIFF_BYTES
     return { text: truncated ? out.stdout.slice(0, MAX_DIFF_BYTES) : out.stdout, truncated }
   })
 
-  orca.panels.handle('scm.stashPush', ({ workspaceId, message, mode }) =>
-    mutate(workspaceId, async (cwd) => {
+  orca.panels.handle('scm.stashPush', ({ workspaceId, message, mode, paths }) => {
+    if (paths && paths.length > 0) assertSafePaths(paths)
+    return mutate(workspaceId, async (cwd) => {
       const text = message.trim()
       // `untracked` stays the default, as the Stashes header button has always behaved.
       const flag = mode === 'tracked' ? [] : mode === 'staged' ? ['--staged'] : ['--include-untracked']
-      await git(cwd, ['stash', 'push', ...flag, ...(text ? ['-m', text] : [])])
+      const pathArgs = paths && paths.length > 0 ? ['--', ...paths] : []
+      await git(cwd, ['stash', 'push', ...flag, ...(text ? ['-m', text] : []), ...pathArgs])
     })
-  )
+  })
 
   orca.panels.handle('scm.stashApply', ({ workspaceId, index, action }) => {
     if (action === 'clear') return mutate(workspaceId, async (cwd) => { await git(cwd, ['stash', 'clear']) })
@@ -2021,6 +2035,126 @@ export default function activate(orca: OrcaWorkerApi): void {
     const relative = await writeDiffStub(cwd, { workspaceId, kind: 'graph', all: all !== false, repoName }, `Commit Graph — ${repoName}`)
     await orca.host.call('editor.open', { workspaceId, path: relative })
     return { opened: true as const }
+  })
+
+  orca.panels.handle('scm.restoreFileAt', ({ workspaceId, hash, path }) => {
+    assertSafeHash(hash)
+    assertSafePaths([path])
+    return mutate(workspaceId, async (cwd) => {
+      await git(cwd, ['cat-file', '-e', `${hash}^{commit}`])
+      await git(cwd, ['restore', `--source=${hash}`, '--worktree', '--', path])
+    })
+  })
+
+  orca.panels.handle('scm.reflog', async ({ workspaceId, limit }) => {
+    const cwd = await folder(workspaceId)
+    const cap = Math.min(200, Math.max(1, Math.trunc(limit || 50)))
+    const out = await git(cwd, ['reflog', `-n${cap}`, `--format=${REFLOG_FORMAT}`], [0, 128])
+    return { entries: out.code === 0 ? parseReflog(out.stdout) : [] }
+  })
+
+  /** Resolves an interactive rebase base ref (commit hash, branch/ref, or 'ROOT'). */
+  async function resolveRebaseBase(cwd: string, base?: string): Promise<string> {
+    if (base === 'ROOT') return 'ROOT'
+    if (base) {
+      const safe = assertSafeCompareRef(base)
+      return (await git(cwd, ['rev-parse', '--verify', `${safe}^{commit}`])).stdout.trim()
+    }
+    // Default: upstream merge-base when ahead, otherwise up to 10 commits back (or ROOT for short histories).
+    const up = await git(cwd, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], [0, 128])
+    if (up.code === 0 && up.stdout.trim()) {
+      const mb = await git(cwd, ['merge-base', 'HEAD', up.stdout.trim()], [0, 1])
+      if (mb.code === 0 && mb.stdout.trim()) {
+        const ahead = Number((await git(cwd, ['rev-list', '--count', `${mb.stdout.trim()}..HEAD`])).stdout) || 0
+        if (ahead > 0) return mb.stdout.trim()
+      }
+    }
+    const back = await git(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD~10^{commit}'], [0, 1])
+    return back.code === 0 && back.stdout.trim() ? back.stdout.trim() : 'ROOT'
+  }
+
+  orca.panels.handle('scm.rebaseOpen', async ({ workspaceId, base }) => {
+    const cwd = await folder(workspaceId)
+    const resolved = await resolveRebaseBase(cwd, base)
+    const tag = resolved === 'ROOT' ? 'root' : resolved.slice(0, 7)
+    const relative = await writeDiffStub(cwd, { workspaceId, kind: 'rebase', base: resolved }, `Interactive Rebase (${tag})`)
+    await orca.host.call('editor.open', { workspaceId, path: relative })
+    return { opened: true as const }
+  })
+
+  orca.panels.handle('scm.rebaseCommits', async ({ workspaceId, base }) => {
+    const cwd = await folder(workspaceId)
+    const isRoot = base === 'ROOT'
+    const resolved = isRoot ? 'ROOT' : (await git(cwd, ['rev-parse', '--verify', `${assertSafeCompareRef(base)}^{commit}`])).stdout.trim()
+    const branch = (await git(cwd, ['symbolic-ref', '--short', '-q', 'HEAD'], [0, 1])).stdout.trim() || null
+    const range = isRoot ? ['HEAD'] : [`${resolved}..HEAD`]
+    const out = await git(cwd, ['log', '--reverse', '--no-show-signature', '--no-color', `--format=${HISTORY_FORMAT}`, '--decorate=full', '-n200', ...range, '--'], [0, 128])
+    const commits = out.code === 0 ? parseHistory(out.stdout) : []
+    return { base: resolved, isRoot, branch, commits }
+  })
+
+  orca.panels.handle('scm.interactiveRebase', async ({ workspaceId, base, entries }) => {
+    const cwd = await folder(workspaceId)
+    const op = await operation(cwd)
+    if (op) throw new Error(`Finish or abort the current ${op} before starting a rebase.`)
+    const cur = await status(cwd)
+    if (cur.staged.length || cur.changes.length || cur.conflicts.length) {
+      throw new Error('Commit or stash your uncommitted changes before starting an interactive rebase.')
+    }
+    const isRoot = base === 'ROOT'
+    const resolved = isRoot ? 'ROOT' : (await git(cwd, ['rev-parse', '--verify', `${assertSafeCompareRef(base)}^{commit}`])).stdout.trim()
+    const expectedOut = await git(cwd, ['rev-list', '--reverse', '--max-count=200', isRoot ? 'HEAD' : `${resolved}..HEAD`])
+    const expectedHashes = expectedOut.stdout.split('\n').filter(Boolean)
+    const { todo, rewordMessages } = buildRebaseTodo(entries, expectedHashes)
+
+    const dir = mkdtempSync(join(tmpdir(), 'orca-git-atlas-rebase-'))
+    try {
+      const todoFile = join(dir, 'todo.txt')
+      const msgFile = join(dir, 'rewords.json')
+      const seqScript = join(dir, 'seq.mjs')
+      const editScript = join(dir, 'edit.mjs')
+      writeFileSync(todoFile, todo, 'utf8')
+      writeFileSync(msgFile, JSON.stringify(rewordMessages), 'utf8')
+      writeFileSync(
+        seqScript,
+        `import { copyFileSync } from 'node:fs'\ncopyFileSync(${JSON.stringify(todoFile)}, process.argv[2])\n`,
+        'utf8'
+      )
+      writeFileSync(
+        editScript,
+        `import { readFileSync, writeFileSync } from 'node:fs'\n` +
+        `const target = process.argv[2]\n` +
+        `const cur = readFileSync(target, 'utf8')\n` +
+        `if (!/^# This is a combination of/m.test(cur)) {\n` +
+        `  const queue = JSON.parse(readFileSync(${JSON.stringify(msgFile)}, 'utf8'))\n` +
+        `  if (queue.length > 0) {\n` +
+        `    const next = queue.shift()\n` +
+        `    writeFileSync(${JSON.stringify(msgFile)}, JSON.stringify(queue), 'utf8')\n` +
+        `    writeFileSync(target, next + '\\n', 'utf8')\n` +
+        `  }\n` +
+        `}\n`,
+        'utf8'
+      )
+      const q = (p: string) => `"${p.replace(/"/g, '\\"')}"`
+      const nodeBin = q(process.execPath)
+      const env = {
+        GIT_SEQUENCE_EDITOR: `${nodeBin} ${q(seqScript)}`,
+        GIT_EDITOR: `${nodeBin} ${q(editScript)}`
+      }
+      const res = await git(cwd, ['rebase', '-i', isRoot ? '--root' : resolved], [0, 1], env)
+      const nextStatus = await status(cwd)
+      if (res.code !== 0) {
+        if (nextStatus.operation === 'rebase') {
+          orca.panels.post('scm.refresh', { workspaceId })
+          return { status: nextStatus, conflicts: true }
+        }
+        throw new Error((res.stderr || 'Interactive rebase failed.').trim())
+      }
+      orca.panels.post('scm.refresh', { workspaceId })
+      return { status: nextStatus, conflicts: false }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   orca.panels.handle('scm.listFiles', async ({ workspaceId, query }) => {

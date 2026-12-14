@@ -677,5 +677,111 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(commitFileOpen.calls.some(([n, i]) => n === 'scm.open' && i.path === 'src/a.ts') && !commitFileOpen.d.querySelector('#f0').classList.contains('collapsed'), 'clicking Open File on commit file header opens source without collapsing section')
 }
 
+// ---- Git Atlas P0/P1: context expand, change nav, syntax highlight, conflict resolver, file history compare/restore, graph refs/menu, interactive rebase ----
+{
+  // 1. Context expand, change jump, syntax highlighting, and per-block conflict resolver.
+  let disk = ['top', '<<<<<<< HEAD', 'const a = 1', '=======', 'const a = 2', '>>>>>>> branch', 'bot'].join('\n') + '\n'
+  let diskHash = 'cf0'
+  const diffContexts = []
+  const stagedPaths = []
+  const t = mount({
+    extra: {
+      'scm.diff': (i) => { diffContexts.push(i.context ?? 3); return { text: diffText, truncated: false } },
+      'scm.hunks': () => ({ hunks: [] }),
+      'scm.readFile': () => ({ editable: true, text: disk, eol: '\n', hash: diskHash }),
+      'scm.writeFile': (i) => { disk = i.text; diskHash = 'cf1'; return { saved: true, hash: diskHash } },
+      'scm.stage': (i) => { stagedPaths.push(i.paths); return {} }
+    }
+  })
+  await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'work', path: 'src/a.ts', staged: false }))
+  check(t.d.querySelector('.syn-kw') !== null, 'syntax highlighter marks language keywords in code cells')
+  check(t.d.querySelectorAll('.cf-block').length === 1, 'conflict panel renders per-block Accept Current/Incoming/Both controls')
+  await t.click('[data-act="navChange"][data-dir="1"]')
+  check(t.d.querySelector('tr.chg-start.chg-focus') !== null, 'Next Change button focuses the first change block')
+  await t.click('[data-act="expandCtx"][data-step="20"]')
+  check(diffContexts.includes(23), 'Expand +20 requests diff with context=23: ' + diffContexts.join(','))
+  await t.click('[data-act="resolveBlock"][data-choice="both"]')
+  await tick()
+  check(disk === 'top\nconst a = 1\nconst a = 2\nbot\n', 'Accept Both resolves conflict markers and auto-saves: ' + JSON.stringify(disk))
+  check(t.d.querySelector('[data-act="stageResolved"]') !== null, 'after resolving last conflict, Stage Resolved File button appears')
+  await t.click('[data-act="stageResolved"]')
+  check(stagedPaths.length === 1 && stagedPaths[0][0] === 'src/a.ts', 'Stage Resolved File stages the path')
+
+  // 2. File History two-revision compare and 2-click restore.
+  const H2 = 'c'.repeat(40)
+  const restored = []
+  const fh = mount({
+    extra: {
+      'scm.fileBlame': () => ({ path: 'src/a.ts', rev: HASH, truncated: false, lines: [] }),
+      'scm.fileHistory': () => ({
+        entries: [
+          { hash: HASH, short: 'aaaaaaa', subject: 'newer', author: 'Ada', email: 'a@x.io', timestamp: 1700000100, path: 'src/a.ts', added: 1, removed: 0 },
+          { hash: H2, short: 'ccccccc', subject: 'older', author: 'Ada', email: 'a@x.io', timestamp: 1700000000, path: 'src/a.ts', added: 2, removed: 0 }
+        ],
+        hasMore: false
+      }),
+      'scm.compareFileDiff': () => ({ text: diffText, truncated: false }),
+      'scm.restoreFileAt': (i) => { restored.push(i); return {} }
+    }
+  })
+  await fh.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'blame', path: 'src/a.ts', rev: 'HEAD', tab: 'history' }))
+  await fh.click('[data-act="fhCompare"]', 0)
+  await fh.click('[data-act="fhCompare"]', 1)
+  check(fh.calls.some(([n, i]) => n === 'scm.compareFileDiff' && i.from === H2 && i.to === HASH), 'File History compares two selected revisions oldest->newest')
+  check(fh.d.querySelector('.fh-cmp-diff table.diff') !== null, 'File History renders the two-revision comparison diff')
+  await fh.click('[data-act="fhRestore"]', 1)
+  check(restored.length === 0, 'Restore requires confirmation click')
+  await fh.click('[data-act="fhRestore"]', 1)
+  check(restored.length === 1 && restored[0].hash === H2 && restored[0].path === 'src/a.ts', 'confirmed Restore calls scm.restoreFileAt')
+
+  // 3. Commit Graph refs multi-select filter and context menu.
+  const logInputs = []
+  const gr = mount({
+    files: [{ path: 'src/a.ts', status: 'M', added: 1, removed: 0 }],
+    extra: {
+      'scm.log': (i) => { logInputs.push(i); return { commits: [{ hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1h ago', refs: ['HEAD -> main'], parents: [H2], subject: 'Fix price' }], graph: [{ lane: 0, color: 0, top: [], bottom: [], width: 1 }] } },
+      'scm.branches': () => ({ branches: [{ name: 'main', current: true }, { name: 'topic', current: false }] }),
+      'scm.refs': () => ({ remotes: ['origin'], remoteBranches: ['origin/main'], tags: ['v1.0.0'] }),
+      'scm.rebaseOpen': () => ({ opened: true })
+    }
+  })
+  await gr.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true, repoName: 'demo' }))
+  await gr.click('[data-act="graphRefToggle"]')
+  const cb = gr.d.querySelector('input[data-graph-ref="topic"]')
+  check(cb !== null, 'Commit Graph Refs popover lists branches for multi-select filtering')
+  cb.checked = true; cb.dispatchEvent(new gr.w.Event('change', { bubbles: true })); await tick(); await tick()
+  check(logInputs.some((i) => Array.isArray(i.refs) && i.refs.includes('topic')), 'checking a ref reloads scm.log with refs filter')
+  gr.d.querySelector('.g-row').dispatchEvent(new gr.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))
+  await tick()
+  check(gr.d.querySelector('#cmenu [data-gcm="rebaseFrom"]') !== null, 'Commit Graph row right-click opens full GitLens context menu')
+  await gr.click('#cmenu [data-gcm="rebaseFrom"]')
+  check(gr.calls.some(([n, i]) => n === 'scm.rebaseOpen' && i.base === H2), 'Interactive Rebase from Parent opens rebase stub from parent commit')
+
+  // 4. Visual Interactive Rebase editor.
+  const rbSent = []
+  const rb = mount({
+    extra: {
+      'scm.rebaseCommits': () => ({
+        base: H2, isRoot: false, branch: 'main',
+        commits: [
+          { hash: HASH, short: 'aaaaaaa', subject: 'first', message: 'first', author: 'Ada', email: 'a@x.io', timestamp: 1700000000, parents: [H2], refs: [] },
+          { hash: 'd'.repeat(40), short: 'ddddddd', subject: 'second', message: 'second', author: 'Ada', email: 'a@x.io', timestamp: 1700000100, parents: [HASH], refs: [] }
+        ]
+      }),
+      'scm.interactiveRebase': (i) => { rbSent.push(i); return { status: {}, conflicts: false } }
+    }
+  })
+  await rb.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'rebase', base: H2 }))
+  check(rb.d.querySelectorAll('.rb-row').length === 2, 'Interactive Rebase lists commits in rebase range')
+  const sel0 = rb.d.querySelector('select[data-rb-act="0"]')
+  sel0.value = 'reword'; sel0.dispatchEvent(new rb.w.Event('change', { bubbles: true })); await tick()
+  const taMsg = rb.d.querySelector('textarea[data-rb-msg="0"]')
+  check(taMsg !== null, 'choosing reword displays inline commit message textarea')
+  taMsg.value = 'rewritten title'; taMsg.dispatchEvent(new rb.w.Event('input', { bubbles: true }))
+  await rb.click('[data-act="rbMove"][data-idx="1"][data-dir="-1"]')
+  await rb.click('[data-act="rebaseStart"]')
+  check(rbSent.length === 1 && rbSent[0].entries[0].hash === 'd'.repeat(40) && rbSent[0].entries[1].action === 'reword' && rbSent[0].entries[1].message === 'rewritten title', 'Start Rebase sends reordered & reworded plan: ' + JSON.stringify(rbSent[0]))
+}
+
 console.log(errors.length ? errors.join('\n') : 'editor smoke OK')
 process.exit(errors.length ? 1 : 0)

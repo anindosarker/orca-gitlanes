@@ -2,6 +2,17 @@
 
 All notable changes are listed here.
 
+## [1.2.0] - 2026-12-14
+
+### Added
+- **Changes Live Filter & Multi-Select Batch Actions**: Filter changed/staged/conflicted files by filename right inside the sidebar; toggle multi-select mode (or use `Cmd/Ctrl+Click` / `Shift+Click`) to batch Stage, Unstage, selectively Stash chosen files, or Discard with confirmation.
+- **Diff Context Expansion, Change Jump & Syntax Highlighting**: Expand unchanged context lines (`↕ +20` / `↕ All`) on any hunk header, jump across change blocks with `↑`/`↓` buttons or `Alt+ArrowUp`/`Alt+ArrowDown`, and read code/Markdown/JSON/YAML/SQL with zero-dependency theme-adaptive syntax highlighting.
+- **Per-Block Merge Conflict Resolver**: Detect 2-way and `diff3` conflict markers in working-tree files and resolve each conflict block in one click (`Accept Current`, `Accept Incoming`, `Accept Both`) with auto-save, undo support, and a one-click `Stage Resolved File` button once cleared.
+- **Full-Width Commit Graph Refs Filter & Context Menu**: Filter the commit graph by multiple checked branches/tags and right-click any graph row for full GitLens actions (Cherry-pick, Revert, Soft/Mixed/Hard Reset, Rebase, Interactive Rebase, Create Branch/Tag, Compare with Working Tree, Checkout Detached).
+- **File History Two-Revision Compare & Restore**: Pick any two commits (or Working Tree) in File History to view their direct file diff, and restore any file to an earlier revision with confirmation.
+- **Visual Interactive Rebase Editor & Reflog Recovery**: Reorder commits via drag-and-drop or `↑`/`↓` buttons, choose `pick` / `reword` (with inline message editor) / `squash` / `fixup` / `drop`, and browse the new **Reflog** tab in Explorer to recover from resets or rebases.
+- **Complete Bilingual UI (`en` / `zh-CN`)**: Completed Simplified Chinese translations across sidebar headers, commit box, menus, dialogs, diff summaries, PR tabs, conflict resolver, and rebase editor.
+
 ## [1.1.2] - 2026-12-14
 
 ### Fixed
