@@ -35,6 +35,7 @@ import { assertSafeCompareRef, buildSearchLogArgs, parseSearchQuery } from './se
 import { FILE_HISTORY_FORMAT, parseFileHistory, parsePorcelainBlame } from './blame'
 
 const MAX_DIFF_BYTES = 200_000
+const MAX_EDIT_BYTES = 2_000_000
 const GIT_TIMEOUT_MS = 60_000
 
 type GitResult = { stdout: string; stderr: string; code: number }
@@ -346,6 +347,64 @@ export default function activate(orca: OrcaWorkerApi): void {
         : await git(cwd, ['diff', '--no-color', ...(staged ? ['--cached'] : []), '--', path])
     const truncated = result.stdout.length > MAX_DIFF_BYTES
     return { text: truncated ? result.stdout.slice(0, MAX_DIFF_BYTES) : result.stdout, truncated }
+  })
+
+  function sha256(buf: Buffer): string {
+    return createHash('sha256').update(buf).digest('hex')
+  }
+
+  /** Resolves a safe repository-relative working-tree file, refusing `.git`, symlinks, escapes, binaries, and oversized files. */
+  async function inspectEditableFile(cwd: string, relPath: string): Promise<
+    | { ok: true; file: string; buf: Buffer }
+    | { ok: false; reason: 'missing' | 'binary' | 'too_large' | 'symlink' | 'not_file' }
+  > {
+    assertSafePaths([relPath])
+    if (/^[A-Za-z]:/.test(relPath) || relPath.split(/[\\/]/).includes('.git')) {
+      throw coded('invalid_params', `Refusing to edit protected path: ${relPath}`)
+    }
+    const top = (await git(cwd, ['rev-parse', '--show-toplevel'])).stdout.trim() || cwd
+    const file = resolve(top, relPath)
+    const st = lstatOrNull(file)
+    if (!st) return { ok: false, reason: 'missing' }
+    if (st.isSymbolicLink()) return { ok: false, reason: 'symlink' }
+    if (!st.isFile()) return { ok: false, reason: 'not_file' }
+    const realTop = realPath(top)
+    const realFile = realPath(file)
+    if (!realFile.startsWith(realTop + sep)) return { ok: false, reason: 'symlink' }
+    if (st.size > MAX_EDIT_BYTES) return { ok: false, reason: 'too_large' }
+    const buf = readFileSync(file)
+    if (buf.subarray(0, 8000).includes(0)) return { ok: false, reason: 'binary' }
+    return { ok: true, file, buf }
+  }
+
+  orca.panels.handle('scm.readFile', async ({ workspaceId, path, staged }) => {
+    if (staged) return { editable: false, reason: 'read_only' as const }
+    const cwd = await folder(workspaceId)
+    const inspected = await inspectEditableFile(cwd, path)
+    if (!inspected.ok) return { editable: false, reason: inspected.reason }
+    const raw = inspected.buf.toString('utf8')
+    const eol: '\n' | '\r\n' = raw.includes('\r\n') ? '\r\n' : '\n'
+    const text = eol === '\r\n' ? raw.replace(/\r\n/g, '\n') : raw
+    return { editable: true, text, eol, hash: sha256(inspected.buf) }
+  })
+
+  orca.panels.handle('scm.writeFile', async ({ workspaceId, path, text, eol, expectedHash, staged }) => {
+    if (staged) throw coded('invalid_params', 'Staged or committed views are read-only.')
+    if (typeof text !== 'string') throw coded('invalid_params', 'File content must be a string.')
+    const outText = eol === '\r\n' ? text.replace(/\r?\n/g, '\r\n') : text
+    const outBuf = Buffer.from(outText, 'utf8')
+    if (outBuf.length > MAX_EDIT_BYTES) throw coded('invalid_params', 'File is too large to save from this editor.')
+    const cwd = await folder(workspaceId)
+    const inspected = await inspectEditableFile(cwd, path)
+    if (!inspected.ok) {
+      throw coded('invalid_params', `Cannot save file (${inspected.reason}).`)
+    }
+    if (expectedHash && sha256(inspected.buf) !== expectedHash) {
+      throw coded('conflict', 'File changed on disk since it was loaded. Refresh before editing.')
+    }
+    writeFileSync(inspected.file, outBuf)
+    orca.panels.post('scm.refresh', { workspaceId })
+    return { saved: true as const, hash: sha256(outBuf) }
   })
 
   orca.panels.handle('scm.stage', ({ workspaceId, paths }) => {

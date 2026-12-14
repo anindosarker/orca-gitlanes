@@ -547,6 +547,22 @@ declare module 'orca' {
       input: { workspaceId: string; path: string; staged: boolean }
       output: { text: string; truncated: boolean }
     }
+    /** Reads a working-tree text file for inline editing in the unstaged diff view. */
+    'scm.readFile': {
+      input: { workspaceId: string; path: string; staged?: boolean }
+      output: {
+        editable: boolean
+        reason?: 'read_only' | 'missing' | 'binary' | 'too_large' | 'symlink' | 'not_file'
+        text?: string
+        eol?: '\n' | '\r\n'
+        hash?: string
+      }
+    }
+    /** Writes edited working-tree text back to disk with optimistic hash concurrency check. Refuses staged/read-only calls. */
+    'scm.writeFile': {
+      input: { workspaceId: string; path: string; text: string; eol?: '\n' | '\r\n'; expectedHash?: string; staged?: boolean }
+      output: { saved: true; hash: string }
+    }
     'scm.stage': { input: { workspaceId: string; paths: string[] }; output: ScmStatus }
     'scm.unstage': { input: { workspaceId: string; paths: string[] }; output: ScmStatus }
     /** Throws away working-tree changes; untracked files are deleted. */

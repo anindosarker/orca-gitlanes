@@ -2,6 +2,12 @@
 
 All notable changes are listed here.
 
+## [1.1.0] - 2026-12-14
+
+### Added
+- **Editable Working-Tree Diff with Auto-Save**: Unstaged working-tree files opened from **Changes** (or **Merge Conflicts**) can now be edited directly in place in Split and Inline diff views (right-side / current lines), or switched to the built-in **Edit File** full-file editor mode. Changes auto-save after a short pause (plus on blur, `Cmd/Ctrl+S`, mode switch, or tab hide) with optimistic disk-hash conflict protection, LF/CRLF preservation, undo/redo, and immediate sidebar status refresh.
+- **Strict Read-Only Enforcement for Staged & Committed Views**: Staged diffs, commit diffs, branch/range comparisons, pull requests, blame, and commit graph views remain strictly read-only in both UI and worker RPCs.
+
 ## [1.0.0] - 2026-12-08
 
 Initial public release of **Git Atlas** (extended from MIT-licensed `Hackoak/GitScope`).

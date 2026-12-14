@@ -67,6 +67,18 @@
   table.diff td { padding: 0 8px; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
   table.diff td.no { width: 48px; text-align: right; color: var(--dim); user-select: none; padding: 0 6px; opacity: .8; white-space: pre; }
   table.diff td.code { user-select: text; }
+  table.diff td.code.editable { cursor: text; outline: none; min-height: 1.55em; transition: box-shadow .1s; }
+  table.diff td.code.editable:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orca-foreground) 18%, transparent); }
+  table.diff td.code.editable:focus { box-shadow: inset 0 0 0 1.5px var(--orca-ring, #3794ff); background: color-mix(in srgb, var(--orca-background) 82%, var(--orca-primary, #3794ff) 8%); }
+  .save-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 1px 8px; border-radius: 9999px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+  .save-badge.saving { color: var(--mod); border-color: color-mix(in srgb, var(--mod) 55%, var(--line)); }
+  .save-badge.saved { color: var(--add); border-color: color-mix(in srgb, var(--add) 55%, var(--line)); }
+  .save-badge.err { color: var(--del); border-color: var(--del); }
+  .file-editor-wrap { display: grid; grid-template-columns: 52px 1fr; background: var(--orca-background); border-radius: 0 0 var(--r-md) var(--r-md); overflow: hidden; }
+  .file-editor-gutter { padding: 10px 8px 10px 0; text-align: right; font: 12px/1.55 var(--mono); color: var(--dim); opacity: .75; user-select: none; overflow: hidden; border-right: 1px solid var(--line); background: color-mix(in srgb, var(--orca-foreground) 3%, var(--orca-background)); }
+  .file-editor-gutter div { height: 18.6px; }
+  textarea.file-editor { width: 100%; min-height: max(360px, calc(100vh - 190px)); padding: 10px 12px; border: 0; border-radius: 0; resize: vertical; background: transparent; color: var(--orca-foreground); font: 12px/1.55 var(--mono); tab-size: 2; white-space: pre; overflow: auto; }
+  textarea.file-editor:focus { outline: none; box-shadow: none; border-color: transparent; }
   table.inline td.code { width: auto; }
   tr.hunk td { background: var(--hover); color: var(--orca-primary, #3794ff); padding: 2px 8px; }
   td.add { background: var(--add-bg); } td.del { background: var(--del-bg); } td.empty { background: color-mix(in srgb, var(--orca-foreground) 4%, transparent); }
@@ -324,7 +336,14 @@ const freshAtlas = () => ({
   graphCommits: [], graphLanes: [], graphAll: true, graphQuery: '', graphLimit: 120, graphHasMore: false,
   graphSelected: null, graphInfo: null, graphFiles: [], graphFilePath: null, graphFileDiff: null, graphLoading: false
 })
-const state = Object.assign({ lang: 'en', stub: null, info: null, pr: null, prDiffs: null, files: [], mode: 'split', diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null, token: 0 }, freshPr(), freshAtlas())
+const state = Object.assign({ lang: 'en', stub: null, info: null, pr: null, prDiffs: null, files: [], mode: 'split', workEditFull: false, editFile: null, diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null, token: 0 }, freshPr(), freshAtlas())
+
+let saveTimer = null
+let saveInFlight = null
+let savePending = false
+let isComposing = false
+let lastUndoPushAt = 0
+let lastUndoLine = null
 
 const I18N_ZH = {
   'Line Blame': '逐行 Blame', 'File History': '文件历史', 'Open File': '打开文件', 'Back to HEAD': '回到 HEAD',
@@ -334,7 +353,11 @@ const I18N_ZH = {
   'Commit Graph': '提交图谱', 'All branches': '全部分支', 'Current branch': '当前分支',
   'Search commits (message, @author, file:, change:, #sha)…': '搜索提交（消息、@作者、file:、change:、#sha）…',
   'Refresh': '刷新', 'Load more commits': '加载更多提交', 'Select a commit to inspect details and files.': '点击左侧任意提交查看详情与变更文件。',
-  'Changed files': '变更文件', 'Open in Tab': '新标签页打开', 'Split': '双栏', 'Inline': '内联',
+  'Changed files': '变更文件', 'Open in Tab': '新标签页打开', 'Split': '双栏', 'Inline': '内联', 'Edit File': '全文编辑',
+  'Auto-save': '自动保存', 'Saving…': '保存中…', 'Saved': '已保存', 'Save failed': '保存失败',
+  'Changes in the working tree': '工作区修改', 'Staged changes': '已暂存修改',
+  'No uncommitted changes (matches index).': '当前无未暂存修改（与暂存区一致）。',
+  'Edit Full File': '编辑完整文件',
   'Parents': '父提交', 'No commits match this query.': '没有匹配的提交。', 'Uncommitted': '未提交',
   'Truncated to first 5,000 lines.': '仅显示前 5,000 行。', 'No diff for this file.': '该文件无差异内容。',
   'Showing blame at': '当前查看版本：', 'Click any line to inspect its commit and walk earlier changes.': '点击任意代码行查看提交详情并逐层往前追溯。'
@@ -427,6 +450,194 @@ function splitRows(lines) {
   return rows
 }
 
+/** True only for an editable working-tree (unstaged) text file. Staged and committed views are always read-only. */
+function isWorkEditable() {
+  return !!(state.stub && state.stub.kind === 'work' && !state.stub.staged && state.editFile && state.editFile.editable)
+}
+
+function splitFileText(text) {
+  if (text === '') return { lines: [], trailingNewline: false }
+  if (text.endsWith('\n')) return { lines: text.slice(0, -1).split('\n'), trailingNewline: true }
+  return { lines: text.split('\n'), trailingNewline: false }
+}
+
+function serializeEditFile(ef) {
+  if (!ef || !ef.lines.length) return ''
+  return ef.lines.join('\n') + (ef.trailingNewline ? '\n' : '')
+}
+
+function saveBadgeInfo() {
+  const ef = state.editFile
+  if (!ef || !ef.editable) return null
+  if (ef.saveState === 'saving' || ef.saveState === 'dirty') return { cls: 'saving', text: tr('Saving…') }
+  if (ef.saveState === 'saved') return { cls: 'saved', text: tr('Saved') }
+  if (ef.saveState === 'error') return { cls: 'err', text: tr('Save failed') }
+  return { cls: '', text: tr('Auto-save') }
+}
+
+function updateSaveBadge() {
+  const el = document.getElementById('saveBadge')
+  const info = saveBadgeInfo()
+  if (!el || !info) return
+  el.className = 'save-badge' + (info.cls ? ' ' + info.cls : '')
+  el.textContent = info.text
+  if (state.editFile && state.editFile.saveError) el.title = state.editFile.saveError
+  else el.removeAttribute('title')
+}
+
+function pushUndo(ef, line, col, force) {
+  const now = Date.now()
+  if (!force && lastUndoLine === line && now - lastUndoPushAt < 800 && ef.undoStack.length) return
+  lastUndoPushAt = now
+  lastUndoLine = line
+  ef.undoStack.push({ lines: ef.lines.slice(), trailingNewline: ef.trailingNewline, line, col })
+  if (ef.undoStack.length > 100) ef.undoStack.shift()
+  ef.redoStack.length = 0
+}
+
+function scheduleAutoSave(delay = 450) {
+  if (!isWorkEditable()) return
+  const ef = state.editFile
+  ef.saveState = 'dirty'
+  ef.saveError = null
+  updateSaveBadge()
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => { saveTimer = null; flushAutoSave() }, delay)
+}
+
+async function flushAutoSave() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+  if (!isWorkEditable()) return true
+  const ef = state.editFile
+  if (saveInFlight) {
+    savePending = true
+    return saveInFlight
+  }
+  const targetToken = state.token
+  const runSave = async () => {
+    while (true) {
+      savePending = false
+      if (targetToken !== state.token || !isWorkEditable() || state.editFile !== ef) return true
+      const text = serializeEditFile(ef)
+      if (text === ef.lastSavedText) {
+        if (ef.saveState === 'dirty' || ef.saveState === 'saving') { ef.saveState = 'saved'; updateSaveBadge() }
+        return true
+      }
+      ef.saveState = 'saving'
+      ef.saveError = null
+      updateSaveBadge()
+      try {
+        const res = await request('scm.writeFile', { path: ef.path, text, eol: ef.eol, expectedHash: ef.hash })
+        if (targetToken !== state.token || state.editFile !== ef) return true
+        ef.hash = res.hash
+        ef.lastSavedText = text
+        ef.saveError = null
+        if (!savePending && serializeEditFile(ef) === text) {
+          ef.saveState = 'saved'
+          updateSaveBadge()
+          return true
+        }
+      } catch (err) {
+        if (targetToken !== state.token || state.editFile !== ef) return false
+        ef.saveState = 'error'
+        ef.saveError = errText(err)
+        updateSaveBadge()
+        toast(ef.saveError, true)
+        return false
+      }
+    }
+  }
+  saveInFlight = runSave().finally(() => { saveInFlight = null })
+  return saveInFlight
+}
+
+function cellPlainText(el) {
+  return (el.textContent || '').replace(/\r?\n/g, '')
+}
+
+function getCaretOffsets(el) {
+  const sel = window.getSelection()
+  const total = cellPlainText(el).length
+  if (!sel || !sel.rangeCount) return { start: total, end: total }
+  const range = sel.getRangeAt(0)
+  const measure = (container, offset) => {
+    const r = document.createRange()
+    r.selectNodeContents(el)
+    try { r.setEnd(container, offset) } catch (e) { return total }
+    return r.toString().replace(/\r?\n/g, '').length
+  }
+  return {
+    start: Math.max(0, Math.min(total, measure(range.startContainer, range.startOffset))),
+    end: Math.max(0, Math.min(total, measure(range.endContainer, range.endOffset)))
+  }
+}
+
+function setCaretOffset(el, targetOffset) {
+  el.focus()
+  const sel = window.getSelection()
+  if (!sel) return
+  const range = document.createRange()
+  let rem = Math.max(0, targetOffset)
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode()
+  while (node) {
+    const len = node.nodeValue ? node.nodeValue.length : 0
+    if (rem <= len) {
+      range.setStart(node, rem)
+      range.collapse(true)
+      sel.removeAllRanges()
+      sel.addRange(range)
+      return
+    }
+    rem -= len
+    node = walker.nextNode()
+  }
+  range.selectNodeContents(el)
+  range.collapse(false)
+  sel.removeAllRanges()
+  sel.addRange(range)
+}
+
+function focusEditableLine(lineNo, col = 0) {
+  const exact = document.querySelector(`td.code.editable[data-edit-line="${lineNo}"]`)
+  if (exact) { setCaretOffset(exact, col); return }
+  const all = [...document.querySelectorAll('td.code.editable[data-edit-line]')]
+  if (!all.length) return
+  let best = all[0], bestDist = Math.abs(Number(best.dataset.editLine) - lineNo)
+  for (const el of all) {
+    const dist = Math.abs(Number(el.dataset.editLine) - lineNo)
+    if (dist < bestDist) { best = el; bestDist = dist }
+  }
+  setCaretOffset(best, col)
+}
+
+async function refreshWorkDiff({ focusLine = null, focusCol = 0 } = {}) {
+  if (!state.stub || state.stub.kind !== 'work' || state.stub.staged) return
+  const token = state.token
+  const file = state.files[0]
+  if (!file) return
+  try {
+    const d = await request('scm.diff', { path: file.path })
+    if (token !== state.token) return
+    state.diffs[0] = d
+    state.hunks[0] = null
+    if (!d.truncated) {
+      try {
+        const { hunks } = await request('scm.hunks', { path: file.path })
+        const shown = parseDiff(d.text).map((x) => x.header)
+        if (hunks.length && hunks.length === shown.length && hunks.every((x, n) => x.header === shown[n])) state.hunks[0] = hunks
+      } catch (e) { /* no line staging */ }
+    }
+    const lines = d.text.split('\n')
+    file.added = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length
+    file.removed = lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length
+    file.status = /^new file mode/m.test(d.text) || /^--- \/dev\/null/m.test(d.text) ? 'A' : /^deleted file mode/m.test(d.text) ? 'D' : 'M'
+    if (state.editFile) state.editFile.dirtyDiff = false
+    render()
+    if (focusLine != null) focusEditableLine(focusLine, focusCol)
+  } catch (e) { /* keep existing view */ }
+}
+
 /** Which side of the index a working-tree diff can be edited from, or null when its hunks cannot be matched. */
 function stageControls(i) {
   const h = state.hunks[i]
@@ -448,10 +659,20 @@ function blockButtons(ctl, h, blk, lines) {
     `<button data-bact="stage"${base} title="Stage Block" aria-label="Stage Block">${ICON.stage}</button></span>`
 }
 
-function tableHTML(text, ctl) {
+function tableHTML(text, ctl, editable) {
   const hunks = parseDiff(text)
-  if (!hunks.length) return '<div class="note">No textual changes (binary file, mode change or rename only).</div>'
+  if (!hunks.length) {
+    if (editable) {
+      return `<div class="note">${esc(tr('No uncommitted changes (matches index).'))} <button class="btn" data-act="openFullEdit">${esc(tr('Edit Full File'))}</button></div>`
+    }
+    return '<div class="note">No textual changes (binary file, mode change or rename only).</div>'
+  }
   const split = state.mode === 'split'
+  const editAttrs = (lineObj) => {
+    if (!editable || !lineObj || !lineObj.n) return ''
+    if (!state.editFile || lineObj.n < 1 || lineObj.n > state.editFile.lines.length) return ''
+    return ` contenteditable="plaintext-only" spellcheck="false" data-edit-line="${lineObj.n}"`
+  }
   // Explicit column widths: with `table-layout: fixed` the first row sizes the columns, and the first row
   // here is a full-width hunk header, which would otherwise split the width into four equal parts.
   const mid = ctl ? '<col class="mid">' : ''
@@ -478,32 +699,46 @@ function tableHTML(text, ctl) {
         const paired = left && right && left.t === '-' && right.t === '+'
         const hl = paired ? intraLine(left.text, right.text) : null
         const ctx = left && left.t === ' '
+        const ea = editAttrs(right)
         out += `<tr${at([left && left.t === '-' ? left.k : undefined, right && right.t === '+' ? right.k : undefined])}>` +
           `<td class="no ${ctx ? '' : left ? 'del' : 'empty'}">${left ? left.o : ''}</td>` +
           `<td class="code ${ctx ? '' : left ? 'del' : 'empty'}">${left ? (hl ? hl.left : esc(left.text)) : ''}</td>` + midCell(left && left.t === '-' ? left : null, right && right.t === '+' ? right : null) +
           `<td class="no ${ctx ? '' : right ? 'add' : 'empty'}">${right ? right.n : ''}</td>` +
-          `<td class="code ${ctx ? '' : right ? 'add' : 'empty'}">${right ? (hl ? hl.right : esc(right.text)) : ''}</td></tr>`
+          `<td class="code ${ctx ? '' : right ? 'add' : 'empty'}${ea ? ' editable' : ''}"${ea}>${right ? (hl ? hl.right : esc(right.text)) : ''}</td></tr>`
       }
     } else {
       for (const l of hunk.lines) {
         if (l.t === '\\') { out += `<tr class="meta"><td colspan="${span}">${esc(l.text)}</td></tr>`; continue }
         const cls = l.t === '+' ? 'add' : l.t === '-' ? 'del' : ''
-        out += `<tr${at([l.t === ' ' ? undefined : l.k])}>${midCell(l.t === ' ' ? null : l)}<td class="no ${cls}">${l.o ?? ''}</td><td class="no ${cls}">${l.n ?? ''}</td><td class="code ${cls}">${esc(l.text)}</td></tr>`
+        const ea = l.t === '-' ? '' : editAttrs(l)
+        out += `<tr${at([l.t === ' ' ? undefined : l.k])}>${midCell(l.t === ' ' ? null : l)}<td class="no ${cls}">${l.o ?? ''}</td><td class="no ${cls}">${l.n ?? ''}</td><td class="code ${cls}${ea ? ' editable' : ''}"${ea}>${esc(l.text)}</td></tr>`
       }
     }
   }
   return out + '</table></div>'
 }
 
+function fullEditorHTML() {
+  const ef = state.editFile
+  const text = serializeEditFile(ef)
+  const count = Math.max(1, text.split('\n').length)
+  let nums = ''
+  for (let n = 1; n <= count; n++) nums += `<div>${n}</div>`
+  return `<div class="file-editor-wrap"><div class="file-editor-gutter" id="fullEditorGutter">${nums}</div>` +
+    `<textarea id="fullFileEditor" class="file-editor" spellcheck="false">${esc(text)}</textarea></div>`
+}
+
 /* ---------- page ---------- */
 function fileHTML(file, i) {
   const open = !!state.open[i]
   const d = state.diffs[i]
+  const editable = isWorkEditable()
   let body = ''
   if (open) {
-    if (!d || d === 'loading') body = '<div class="note">Loading diff…</div>'
+    if (editable && state.workEditFull) body = fullEditorHTML()
+    else if (!d || d === 'loading') body = '<div class="note">Loading diff…</div>'
     else if (d.error) body = `<div class="note err">${esc(d.error)}</div>`
-    else body = tableHTML(d.text, stageControls(i)) + (d.truncated ? '<div class="note">Diff truncated.</div>' : '')
+    else body = tableHTML(d.text, stageControls(i), editable) + (d.truncated ? '<div class="note">Diff truncated.</div>' : '')
   }
   const color = LETTER_COLOR[file.status] || 'inherit'
   const renamed = file.oldPath ? `${esc(file.oldPath)} → ` : ''
@@ -519,7 +754,7 @@ function commitHeaderHTML() {
   const body = info.message.split('\n').slice(1).join('\n').trim()
   const when = info.timestamp ? dateFmt.format(new Date(info.timestamp * 1000)) : ''
   if (info.work) {
-    return `<header><h1 class="subject">${esc(info.subject)}</h1><div class="meta"><span>${esc(info.label)}</span><span class="dim">${esc(info.dir)}</span><span class="grow"></span><button class="btn" data-act="refresh">Refresh</button></div></header>`
+    return `<header><h1 class="subject">${esc(info.subject)}</h1><div class="meta"><span>${esc(tr(info.label))}</span><span class="dim">${esc(info.dir)}</span><span class="grow"></span><button class="btn" data-act="refresh">${esc(tr('Refresh'))}</button></div></header>`
   }
   return `<header><h1 class="subject">${esc(info.subject)}</h1>` +
     `<div class="meta"><span>${esc(info.author)}</span><span>${esc(when)}</span><span class="hash">${esc(info.short)}</span>` +
@@ -1100,12 +1335,23 @@ function render() {
   else {
     const added = state.files.reduce((n, f) => n + (f.added || 0), 0)
     const removed = state.files.reduce((n, f) => n + (f.removed || 0), 0)
+    const editable = isWorkEditable()
+    const badge = editable ? saveBadgeInfo() : null
+    const badgeHTML = badge ? `<span id="saveBadge" class="save-badge${badge.cls ? ' ' + badge.cls : ''}"${state.editFile && state.editFile.saveError ? ` title="${esc(state.editFile.saveError)}"` : ''}>${esc(badge.text)}</span>` : ''
     app.innerHTML = commitHeaderHTML() +
       `<div class="bar"><span class="sum">${state.files.length} file${state.files.length === 1 ? '' : 's'} changed ` +
       `<span class="stat-add">+${added}</span> <span class="stat-del">−${removed}</span></span>` +
-      `<span class="seg"><button data-mode="split" class="${state.mode === 'split' ? 'on' : ''}">${esc(tr('Split'))}</button>` +
-      `<button data-mode="inline" class="${state.mode === 'inline' ? 'on' : ''}">${esc(tr('Inline'))}</button></span></div>` +
+      badgeHTML +
+      `<span class="seg"><button data-mode="split" class="${!state.workEditFull && state.mode === 'split' ? 'on' : ''}">${esc(tr('Split'))}</button>` +
+      `<button data-mode="inline" class="${!state.workEditFull && state.mode === 'inline' ? 'on' : ''}">${esc(tr('Inline'))}</button>` +
+      (editable ? `<button data-mode="edit" class="${state.workEditFull ? 'on' : ''}">${esc(tr('Edit File'))}</button>` : '') +
+      `</span></div>` +
       (state.files.length ? state.files.map(fileHTML).join('') : '<div class="note">No file changes in this commit.</div>')
+    const fullTa = document.getElementById('fullFileEditor')
+    const fullGutter = document.getElementById('fullEditorGutter')
+    if (fullTa && fullGutter) {
+      fullTa.addEventListener('scroll', () => { fullGutter.scrollTop = fullTa.scrollTop })
+    }
   }
   window.scrollTo(0, scroll)
 }
@@ -1131,6 +1377,31 @@ async function loadFile(i) {
           const shown = parseDiff(d.text).map((x) => x.header)
           if (hunks.length && hunks.length === shown.length && hunks.every((x, n) => x.header === shown[n])) state.hunks[i] = hunks
         } catch (e) { /* no line staging for this file */ }
+      }
+      // Load the working-tree text ONLY for unstaged working-tree diffs. Staged diffs stay strictly read-only.
+      state.editFile = null
+      if (!state.stub.staged) {
+        try {
+          const rf = await request('scm.readFile', { path: state.files[i].path })
+          if (token === state.token && rf && rf.editable && typeof rf.text === 'string') {
+            const parts = splitFileText(rf.text)
+            state.editFile = {
+              path: state.files[i].path,
+              editable: true,
+              reason: null,
+              eol: rf.eol === '\r\n' ? '\r\n' : '\n',
+              trailingNewline: parts.trailingNewline,
+              lines: parts.lines,
+              hash: rf.hash || '',
+              lastSavedText: rf.text,
+              saveState: 'idle',
+              saveError: null,
+              dirtyDiff: false,
+              undoStack: [],
+              redoStack: []
+            }
+          }
+        } catch (e) { /* read-only fallback */ }
       }
       // A working-tree file has no stat list to read, so its letter and counts come from its own diff.
       const lines = d.text.split('\n')
@@ -1291,11 +1562,16 @@ async function selectGraphFile(path, hash, token) {
 }
 
 async function show(stub) {
+  if ((saveTimer || (state.editFile && state.editFile.saveState === 'dirty')) && state.editFile && state.editFile.saveState !== 'error') {
+    await flushAutoSave()
+  }
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+  lastUndoLine = null
   const same = stub.kind === 'pr' && state.stub && state.stub.kind === 'pr' && state.stub.number === stub.number && state.stub.workspaceId === stub.workspaceId && state.pr
   const token = ++state.token
   state.stub = stub
   if (same) { try { await fetchPr(token); render() } catch (e) { state.notice = { error: true, text: errText(e) }; render() } return }
-  Object.assign(state, { info: null, pr: null, prDiffs: null, files: [], diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null }, freshPr(), freshAtlas())
+  Object.assign(state, { info: null, pr: null, prDiffs: null, files: [], workEditFull: false, editFile: null, diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null }, freshPr(), freshAtlas())
   render()
   try {
     if (stub.kind === 'blame') {
@@ -1341,6 +1617,10 @@ const STAGE_WORDS = { stage: ['Staged', 'Stage Selected Lines'], unstage: ['Unst
 
 async function applyEdits(i, action, edits) {
   state.discardAsk = null
+  if (isWorkEditable()) {
+    const saved = await flushAutoSave()
+    if (!saved) return
+  }
   try {
     await request('scm.hunkApply', { path: state.files[i].path, action, edits })
     toast(STAGE_WORDS[action][0] + (edits.some((x) => x.lines) ? ' the selected lines.' : ' the change.'))
@@ -1454,7 +1734,19 @@ document.addEventListener('click', async (e) => {
   const act_ = e.target.closest('[data-act]')
   if (act_) {
     const a = act_.dataset.act
-    if (a === 'refresh') { show(state.stub); return }
+    if (a === 'refresh') {
+      if (isWorkEditable() && state.editFile.saveState !== 'error') await flushAutoSave()
+      show(state.stub); return
+    }
+    if (a === 'openFullEdit') {
+      if (isWorkEditable()) {
+        await flushAutoSave()
+        state.workEditFull = true
+        render()
+        document.getElementById('fullFileEditor')?.focus()
+      }
+      return
+    }
     if (a === 'openCommit') {
       // The full diff of that commit opens in its own tab, the same viewer the Commits list uses.
       const hash = act_.dataset.hash
@@ -1580,9 +1872,24 @@ document.addEventListener('click', async (e) => {
   }
   const mode = e.target.closest('[data-mode]')
   if (mode) {
-    state.mode = mode.dataset.mode
+    const next = mode.dataset.mode
+    if (next === 'edit') {
+      if (!isWorkEditable()) return
+      await flushAutoSave()
+      state.workEditFull = true
+      render()
+      document.getElementById('fullFileEditor')?.focus()
+      return
+    }
+    const wasFull = state.workEditFull
+    if (isWorkEditable()) await flushAutoSave()
+    state.workEditFull = false
+    state.mode = next
     orca.storage.set('diffMode', state.mode).catch(() => {})
-    render(); return
+    if (isWorkEditable() && (wasFull || (state.editFile && state.editFile.dirtyDiff))) {
+      await refreshWorkDiff()
+    } else render()
+    return
   }
   const head = e.target.closest('.file-h')
   if (head) {
@@ -1593,9 +1900,56 @@ document.addEventListener('click', async (e) => {
   }
 })
 
+function syncFullEditorGutter(ta) {
+  const gutter = document.getElementById('fullEditorGutter')
+  if (!gutter) return
+  const want = Math.max(1, ta.value.split('\n').length)
+  if (gutter.childElementCount === want) return
+  let nums = ''
+  for (let n = 1; n <= want; n++) nums += `<div>${n}</div>`
+  gutter.innerHTML = nums
+  gutter.scrollTop = ta.scrollTop
+}
+
+function applyCellEdit(cell) {
+  if (!isWorkEditable()) return
+  const ef = state.editFile
+  const lineNo = Number(cell.dataset.editLine)
+  if (!Number.isInteger(lineNo) || lineNo < 1 || lineNo > ef.lines.length) return
+  const next = cellPlainText(cell)
+  if (ef.lines[lineNo - 1] === next) return
+  const { start } = getCaretOffsets(cell)
+  pushUndo(ef, lineNo, start, false)
+  ef.lines[lineNo - 1] = next
+  ef.dirtyDiff = true
+  scheduleAutoSave(450)
+}
+
+document.addEventListener('compositionstart', () => { isComposing = true })
+document.addEventListener('compositionend', (e) => {
+  isComposing = false
+  const cell = e.target && e.target.closest && e.target.closest('td.code.editable[data-edit-line]')
+  if (cell) applyCellEdit(cell)
+})
+
 // Drafts live in `state`, so a re-render (a refresh, a finished action) never eats what is being typed.
 document.addEventListener('input', (e) => {
   const t = e.target
+  if (t && t.id === 'fullFileEditor' && isWorkEditable()) {
+    const ef = state.editFile
+    const parts = splitFileText(t.value.replace(/\r\n?/g, '\n'))
+    ef.lines = parts.lines
+    ef.trailingNewline = parts.trailingNewline
+    ef.dirtyDiff = true
+    syncFullEditorGutter(t)
+    scheduleAutoSave(450)
+    return
+  }
+  const cell = t && t.closest && t.closest('td.code.editable[data-edit-line]')
+  if (cell && isWorkEditable()) {
+    if (!isComposing) applyCellEdit(cell)
+    return
+  }
   if (t.dataset && t.dataset.draft) {
     state.draft[t.dataset.draft] = t.value
     if (t.dataset.draft === 'comment') { const b = document.getElementById('commentBtn'); if (b) b.disabled = !t.value.trim() || state.busy }
@@ -1612,7 +1966,154 @@ document.addEventListener('input', (e) => {
     state.graphQuery = t.value
   }
 })
-document.addEventListener('keydown', (e) => {
+
+document.addEventListener('paste', async (e) => {
+  const cell = e.target && e.target.closest && e.target.closest('td.code.editable[data-edit-line]')
+  if (!cell || !isWorkEditable()) return
+  e.preventDefault()
+  const ef = state.editFile
+  const lineNo = Number(cell.dataset.editLine)
+  if (!Number.isInteger(lineNo) || lineNo < 1 || lineNo > ef.lines.length) return
+  const raw = (e.clipboardData && e.clipboardData.getData('text/plain')) || ''
+  const clip = raw.replace(/\r\n?/g, '\n')
+  const { start, end } = getCaretOffsets(cell)
+  const cur = ef.lines[lineNo - 1]
+  pushUndo(ef, lineNo, start, true)
+  if (!clip.includes('\n')) {
+    const next = cur.slice(0, start) + clip + cur.slice(end)
+    ef.lines[lineNo - 1] = next
+    cell.textContent = next
+    setCaretOffset(cell, start + clip.length)
+    ef.dirtyDiff = true
+    scheduleAutoSave(450)
+    return
+  }
+  const parts = clip.split('\n')
+  const inserted = [cur.slice(0, start) + parts[0], ...parts.slice(1, -1), parts[parts.length - 1] + cur.slice(end)]
+  ef.lines.splice(lineNo - 1, 1, ...inserted)
+  ef.dirtyDiff = true
+  const saved = await flushAutoSave()
+  if (saved) await refreshWorkDiff({ focusLine: lineNo + inserted.length - 1, focusCol: parts[parts.length - 1].length })
+})
+
+document.addEventListener('focusout', (e) => {
+  const t = e.target
+  if (t && t.id === 'fullFileEditor' && isWorkEditable()) {
+    flushAutoSave()
+    return
+  }
+  const cell = t && t.closest && t.closest('td.code.editable[data-edit-line]')
+  if (cell && isWorkEditable()) {
+    applyCellEdit(cell)
+    setTimeout(async () => {
+      if (!isWorkEditable()) return
+      const active = document.activeElement
+      if (active && active.closest && active.closest('td.code.editable[data-edit-line]')) return
+      const saved = await flushAutoSave()
+      if (saved && state.editFile && state.editFile.dirtyDiff && !state.workEditFull) {
+        const nowActive = document.activeElement
+        if (!nowActive || !nowActive.closest || !nowActive.closest('td.code.editable[data-edit-line]')) {
+          await refreshWorkDiff()
+        }
+      }
+    }, 0)
+  }
+})
+
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAutoSave() })
+window.addEventListener('pagehide', () => { flushAutoSave() })
+
+document.addEventListener('keydown', async (e) => {
+  const mod = e.metaKey || e.ctrlKey
+  if (mod && (e.key === 's' || e.key === 'S') && isWorkEditable()) {
+    e.preventDefault()
+    const cell = document.activeElement && document.activeElement.closest && document.activeElement.closest('td.code.editable[data-edit-line]')
+    if (cell) applyCellEdit(cell)
+    await flushAutoSave()
+    return
+  }
+  if (e.target && e.target.id === 'fullFileEditor' && e.key === 'Tab' && isWorkEditable()) {
+    e.preventDefault()
+    const ta = e.target
+    const start = ta.selectionStart, end = ta.selectionEnd
+    ta.value = ta.value.slice(0, start) + '  ' + ta.value.slice(end)
+    ta.selectionStart = ta.selectionEnd = start + 2
+    ta.dispatchEvent(new Event('input', { bubbles: true }))
+    return
+  }
+  const cell = e.target && e.target.closest && e.target.closest('td.code.editable[data-edit-line]')
+  if (cell && isWorkEditable() && !isComposing) {
+    const ef = state.editFile
+    const lineNo = Number(cell.dataset.editLine)
+    if (mod && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) {
+      const redo = e.key === 'y' || e.key === 'Y' || e.shiftKey
+      const src = redo ? ef.redoStack : ef.undoStack
+      const dst = redo ? ef.undoStack : ef.redoStack
+      if (!src.length) return
+      e.preventDefault()
+      const { start } = getCaretOffsets(cell)
+      dst.push({ lines: ef.lines.slice(), trailingNewline: ef.trailingNewline, line: lineNo, col: start })
+      const snap = src.pop()
+      ef.lines = snap.lines.slice()
+      ef.trailingNewline = snap.trailingNewline
+      ef.dirtyDiff = true
+      const saved = await flushAutoSave()
+      if (saved) await refreshWorkDiff({ focusLine: snap.line, focusCol: snap.col })
+      return
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !mod) {
+      e.preventDefault()
+      if (!Number.isInteger(lineNo) || lineNo < 1 || lineNo > ef.lines.length) return
+      const { start, end } = getCaretOffsets(cell)
+      const cur = cellPlainText(cell)
+      pushUndo(ef, lineNo, start, true)
+      ef.lines.splice(lineNo - 1, 1, cur.slice(0, start), cur.slice(end))
+      ef.dirtyDiff = true
+      const saved = await flushAutoSave()
+      if (saved) await refreshWorkDiff({ focusLine: lineNo + 1, focusCol: 0 })
+      return
+    }
+    if (e.key === 'Backspace' && !mod) {
+      const { start, end } = getCaretOffsets(cell)
+      if (start === 0 && end === 0 && lineNo > 1 && lineNo <= ef.lines.length) {
+        e.preventDefault()
+        const cur = cellPlainText(cell)
+        const prev = ef.lines[lineNo - 2]
+        const joinCol = prev.length
+        pushUndo(ef, lineNo, 0, true)
+        ef.lines.splice(lineNo - 2, 2, prev + cur)
+        ef.dirtyDiff = true
+        const saved = await flushAutoSave()
+        if (saved) await refreshWorkDiff({ focusLine: lineNo - 1, focusCol: joinCol })
+        return
+      }
+    }
+    if (e.key === 'Tab' && !mod) {
+      e.preventDefault()
+      const { start, end } = getCaretOffsets(cell)
+      const cur = cellPlainText(cell)
+      pushUndo(ef, lineNo, start, false)
+      const next = cur.slice(0, start) + '  ' + cur.slice(end)
+      ef.lines[lineNo - 1] = next
+      cell.textContent = next
+      setCaretOffset(cell, start + 2)
+      ef.dirtyDiff = true
+      scheduleAutoSave(450)
+      return
+    }
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      const all = [...document.querySelectorAll('td.code.editable[data-edit-line]')]
+      const idx = all.indexOf(cell)
+      const nextEl = all[idx + (e.key === 'ArrowDown' ? 1 : -1)]
+      if (nextEl) {
+        e.preventDefault()
+        applyCellEdit(cell)
+        const { start } = getCaretOffsets(cell)
+        setCaretOffset(nextEl, Math.min(start, cellPlainText(nextEl).length))
+      }
+      return
+    }
+  }
   if (e.target && e.target.id === 'graphQuery' && e.key === 'Enter') {
     e.preventDefault()
     loadGraphData(state.token)

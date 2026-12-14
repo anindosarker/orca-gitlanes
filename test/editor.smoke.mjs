@@ -568,5 +568,93 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(t.d.querySelector('.gi-diff table.diff') !== null, 'selecting a commit auto-loads its first changed file diff beside the graph')
 }
 
+// ---- Git Atlas: Working-tree inline editing + auto-save (and read-only enforcement on staged/committed) ----
+{
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  let disk = ['line1', 'line2', 'const price = 12', 'const extra = 1', 'line5'].join('\n') + '\n'
+  let diskHash = 'h0'
+  const writes = []
+  const makeDiff = () => {
+    const ls = disk.replace(/\n$/, '').split('\n')
+    const body = ls.map((l, idx) => idx === 2 ? `-const price = 10\n+${l}` : (idx === 3 ? `+${l}` : ` ${l}`)).join('\n')
+    return `diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,4 +1,${ls.length} @@\n${body}\n`
+  }
+  const t = mount({
+    extra: {
+      'scm.diff': () => ({ text: makeDiff(), truncated: false }),
+      'scm.hunks': () => ({ hunks: [] }),
+      'scm.readFile': (i) => i.staged ? { editable: false, reason: 'read_only' } : { editable: true, text: disk, eol: '\n', hash: diskHash },
+      'scm.writeFile': (i) => {
+        if (i.staged) throw new Error('Staged or committed views are read-only.')
+        writes.push(i)
+        disk = i.text
+        diskHash = 'h' + writes.length
+        return { saved: true, hash: diskHash }
+      }
+    }
+  })
+  await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'work', path: 'src/a.ts', staged: false }))
+  const { d, w } = t
+
+  // Split view: right-side cells are editable, left-side cells are read-only, save badge & Edit File button appear.
+  const editCells = [...d.querySelectorAll('td.code.editable[data-edit-line]')]
+  check(editCells.length === 5, 'working-tree split diff marks every right-side line editable: ' + editCells.length)
+  check(editCells.every((c) => c.getAttribute('contenteditable') === 'plaintext-only'), 'editable cells use plaintext-only contenteditable')
+  check(d.querySelectorAll('td.code.del[contenteditable]').length === 0, 'left-side deleted cells are never editable')
+  check(d.querySelector('#saveBadge')?.textContent === 'Auto-save', 'save badge shows Auto-save initially')
+  check(d.querySelector('[data-mode="edit"]') !== null, 'working-tree diff offers Edit File mode')
+
+  // Typing in line 3 triggers debounced auto-save and updates badge to Saved.
+  const line3 = d.querySelector('td.code.editable[data-edit-line="3"]')
+  line3.textContent = 'const price = 99'
+  line3.dispatchEvent(new w.Event('input', { bubbles: true }))
+  check(d.querySelector('#saveBadge')?.textContent === 'Saving…', 'typing shows Saving… status')
+  await wait(550)
+  check(writes.length === 1 && writes[0].text.includes('const price = 99') && writes[0].expectedHash === 'h0', 'debounced auto-save writes updated file with expectedHash: ' + JSON.stringify(writes[0]))
+  check(d.querySelector('#saveBadge')?.textContent === 'Saved', 'badge updates to Saved after write')
+
+  // Pressing Enter splits the line and auto-saves immediately.
+  const line3Again = d.querySelector('td.code.editable[data-edit-line="3"]')
+  line3Again.focus()
+  const rEnter = d.createRange()
+  rEnter.setStart(line3Again.firstChild, 11)
+  rEnter.collapse(true)
+  w.getSelection().removeAllRanges(); w.getSelection().addRange(rEnter)
+  line3Again.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  await tick(); await tick(); await tick()
+  check(writes.length === 2 && disk.split('\n')[2] === 'const price' && disk.split('\n')[3] === ' = 99', 'Enter splits line and auto-saves immediately: ' + JSON.stringify(disk))
+
+  // Inline mode: added & context lines are editable, deleted lines are NOT editable.
+  await t.click('[data-mode="inline"]')
+  check(d.querySelectorAll('table.inline td.code.editable[data-edit-line]').length > 0, 'inline working-tree view keeps current lines editable')
+  check(d.querySelectorAll('table.inline td.code.del[contenteditable]').length === 0, 'inline deleted lines are never editable')
+
+  // Full-file Edit mode edits the whole file and auto-saves.
+  await t.click('[data-mode="edit"]')
+  const ta = d.querySelector('#fullFileEditor')
+  check(ta !== null && ta.value === disk, 'Edit File mode loads the full working-tree content')
+  ta.value = 'completely replaced\nline two\n'
+  ta.dispatchEvent(new w.Event('input', { bubbles: true }))
+  ta.dispatchEvent(new w.FocusEvent('focusout', { bubbles: true }))
+  await tick(); await tick()
+  check(writes.length === 3 && disk === 'completely replaced\nline two\n', 'Edit File auto-saves on blur: ' + JSON.stringify(disk))
+
+  // Staged diff MUST be strictly read-only: no contenteditable, no Edit File, no save badge, no scm.readFile/writeFile calls.
+  const stagedCallsBefore = t.calls.length
+  await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'work', path: 'src/a.ts', staged: true }))
+  const stagedCalls = t.calls.slice(stagedCallsBefore)
+  check(d.querySelectorAll('[contenteditable]').length === 0, 'staged diff has zero editable cells')
+  check(d.querySelector('[data-mode="edit"]') === null && d.querySelector('#saveBadge') === null, 'staged diff hides Edit File and save badge')
+  check(!stagedCalls.some(([n]) => n === 'scm.readFile' || n === 'scm.writeFile'), 'staged diff never calls scm.readFile or scm.writeFile')
+
+  // Commit diff MUST be strictly read-only too.
+  const commitCallsBefore = t.calls.length
+  await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, path: 'src/a.ts' }))
+  const commitCalls = t.calls.slice(commitCallsBefore)
+  check(d.querySelectorAll('[contenteditable]').length === 0, 'commit diff has zero editable cells')
+  check(d.querySelector('[data-mode="edit"]') === null && d.querySelector('#saveBadge') === null, 'commit diff hides Edit File and save badge')
+  check(!commitCalls.some(([n]) => n === 'scm.readFile' || n === 'scm.writeFile'), 'commit diff never calls scm.readFile or scm.writeFile')
+}
+
 console.log(errors.length ? errors.join('\n') : 'editor smoke OK')
 process.exit(errors.length ? 1 : 0)
