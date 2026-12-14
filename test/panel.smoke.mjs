@@ -1203,6 +1203,12 @@ check(called('scm.commit', (i) => i.message === 'hello'), 'commit request')
   check(called('scm.fileBlameOpen', (i) => i.path === 'src/a.ts' && i.tab === 'blame'), 'clicking Blame opens the File Blame editor tab')
   await click('[data-act="openFullGraph"]'); await tick()
   check(called('scm.graphOpen'), 'Graph header opens the full-width Commit Graph tab')
+
+  // Long filenames must truncate with ellipsis so hover action buttons (+ Stage / Discard) never get pushed off-screen.
+  const styleText = d.querySelector('style')?.textContent || ''
+  check(/\.file \.fname\s*\{[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*min-width:\s*0/.test(styleText), '.file .fname truncates with ellipsis and min-width:0 so hover actions stay visible')
+  check(/\.file \.acts\s*\{[^}]*flex:\s*none/.test(styleText), '.file .acts is flex:none so Stage/Discard buttons never shrink off-screen')
+  check(/\.cfile \.cfname\s*\{[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*min-width:\s*0/.test(styleText), '.cfile .cfname also truncates with ellipsis and min-width:0')
 }
 console.log(errors.length ? errors.join('\n') : `panel smoke OK (${calls.length} requests)`)
 process.exit(errors.length ? 1 : 0)

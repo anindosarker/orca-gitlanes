@@ -2,6 +2,11 @@
 
 All notable changes are listed here.
 
+## [1.1.2] - 2026-12-14
+
+### Fixed
+- **Long Filenames Clipping Hover Action Buttons**: Added `overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto` to `.file .fname` and `.cfile .cfname`, plus `flex: none` on `.file .acts`, `.file .ficon`, `.folder .count`, and `.xrow .acts`, so hovering long filenames in the sidebar always keeps the right-side `+` (Stage) / Discard / Open / Hunks buttons and status letter visible.
+
 ## [1.1.1] - 2026-12-14
 
 ### Added
