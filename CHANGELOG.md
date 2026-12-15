@@ -2,6 +2,12 @@
 
 All notable changes are listed here.
 
+## [1.2.1] - 2026-12-15
+
+### Added
+- **Interactive Stay-Open Commit Message Hover Popover**: Hovering commit messages in Commits, Search & Compare, Sidebar Graph, and Full-Width Commit Graph now opens a scrollable, stay-open popover with hover-bridge grace timing so moving your pointer onto the message never dismisses it. Supports mouse partial text selection, scoped `Cmd/Ctrl+A` select-all (inside the message only), `Cmd/Ctrl+C` and worker clipboard copy, quick `Select All` / `Copy` (`Copy Selection`) buttons, and an in-popover right-click menu (`Copy Selection` / `Select All` / `Copy Message`).
+- **Top-Level Copy Message in Commit Context Menus**: Promoted **Copy Message** (`复制提交消息`) and **Copy SHA** (`复制 SHA`) directly to the top level of the commit right-click menu (while keeping `Copy As` submenu), added right-click copy menus to Search & Compare and Sidebar Graph commit rows, added a **Copy Commit Message** button in the full-width Commit Graph inspector, and fixed Commit Graph's right-click **Copy Commit Message** to copy the full multi-line commit message instead of only the subject line.
+
 ## [1.2.0] - 2026-12-14
 
 ### Added

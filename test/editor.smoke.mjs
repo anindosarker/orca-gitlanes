@@ -734,12 +734,16 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await fh.click('[data-act="fhRestore"]', 1)
   check(restored.length === 1 && restored[0].hash === H2 && restored[0].path === 'src/a.ts', 'confirmed Restore calls scm.restoreFileAt')
 
-  // 3. Commit Graph refs multi-select filter and context menu.
+  // 3. Commit Graph refs multi-select filter, full-message copy, and interactive hover popover.
   const logInputs = []
+  const copiedTexts = []
+  const fullGraphMsg = 'Fix price\n\nDetailed body line 1\nDetailed body line 2'
   const gr = mount({
     files: [{ path: 'src/a.ts', status: 'M', added: 1, removed: 0 }],
     extra: {
-      'scm.log': (i) => { logInputs.push(i); return { commits: [{ hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1h ago', refs: ['HEAD -> main'], parents: [H2], subject: 'Fix price' }], graph: [{ lane: 0, color: 0, top: [], bottom: [], width: 1 }] } },
+      'scm.log': (i) => { logInputs.push(i); return { commits: [{ hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1h ago', refs: ['HEAD -> main'], parents: [H2], subject: 'Fix price', message: fullGraphMsg }], graph: [{ lane: 0, color: 0, top: [], bottom: [], width: 1 }] } },
+      'scm.commitInfo': () => ({ hash: HASH, short: 'aaaaaaa', author: 'Ada', email: 'a@x.io', timestamp: 1700000000, parents: [H2], refs: [], subject: 'Fix price', message: fullGraphMsg }),
+      'scm.copy': (i) => { copiedTexts.push(i.text); return { copied: true } },
       'scm.branches': () => ({ branches: [{ name: 'main', current: true }, { name: 'topic', current: false }] }),
       'scm.refs': () => ({ remotes: ['origin'], remoteBranches: ['origin/main'], tags: ['v1.0.0'] }),
       'scm.rebaseOpen': () => ({ opened: true })
@@ -751,11 +755,42 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(cb !== null, 'Commit Graph Refs popover lists branches for multi-select filtering')
   cb.checked = true; cb.dispatchEvent(new gr.w.Event('change', { bubbles: true })); await tick(); await tick()
   check(logInputs.some((i) => Array.isArray(i.refs) && i.refs.includes('topic')), 'checking a ref reloads scm.log with refs filter')
+  check(gr.d.querySelector('[data-act="copyCommitMsg"]') !== null, 'Commit Graph inspector renders Copy Commit Message button')
+  await gr.click('[data-act="copyCommitMsg"]')
+  check(copiedTexts.at(-1) === fullGraphMsg, 'Commit Graph inspector Copy Commit Message copies full multi-line message')
+  gr.d.querySelector('.g-row').dispatchEvent(new gr.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))
+  await tick()
+  check(gr.d.querySelector('#cmenu [data-gcm="copyMsg"]') !== null, 'Commit Graph row context menu includes Copy Commit Message')
+  await gr.click('#cmenu [data-gcm="copyMsg"]')
+  check(copiedTexts.at(-1) === fullGraphMsg, 'Commit Graph context menu Copy Commit Message copies full multi-line message, not just subject')
   gr.d.querySelector('.g-row').dispatchEvent(new gr.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))
   await tick()
   check(gr.d.querySelector('#cmenu [data-gcm="rebaseFrom"]') !== null, 'Commit Graph row right-click opens full GitLens context menu')
   await gr.click('#cmenu [data-gcm="rebaseFrom"]')
   check(gr.calls.some(([n, i]) => n === 'scm.rebaseOpen' && i.base === H2), 'Interactive Rebase from Parent opens rebase stub from parent commit')
+
+  // Interactive hover popover in Commit Graph stays open on hover and copies partial selection.
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const gSub = gr.d.querySelector('.g-row .g-sub')
+  gSub.dispatchEvent(new gr.w.MouseEvent('mouseover', { bubbles: true }))
+  await wait(300)
+  const gTip = gr.d.getElementById('tip')
+  check(gTip.classList.contains('on') && gTip.classList.contains('interactive'), 'Commit Graph subject hover opens interactive message popover')
+  const gBody = gTip.querySelector('.tip-body')
+  check(gBody && gBody.textContent === fullGraphMsg, 'Commit Graph hover popover displays full multi-line message')
+  gSub.dispatchEvent(new gr.w.MouseEvent('mouseout', { bubbles: true, relatedTarget: gTip }))
+  gTip.dispatchEvent(new gr.w.MouseEvent('mouseenter', { bubbles: false }))
+  await wait(350)
+  check(gTip.classList.contains('on'), 'Commit Graph hover popover stays open when hovered')
+  const gRange = gr.d.createRange()
+  gRange.setStart(gBody.firstChild, 0); gRange.setEnd(gBody.firstChild, 9)
+  const gSel = gr.w.getSelection()
+  gSel.removeAllRanges(); gSel.addRange(gRange)
+  gTip.querySelector('[data-tip-act="copy"]').dispatchEvent(new gr.w.MouseEvent('click', { bubbles: true }))
+  await tick()
+  check(copiedTexts.at(-1) === 'Fix price', 'Commit Graph popover Copy copies partial selection')
+  gr.d.body.dispatchEvent(new gr.w.MouseEvent('mousedown', { bubbles: true }))
+  check(!gTip.classList.contains('on'), 'clicking outside closes Commit Graph popover')
 
   // 4. Visual Interactive Rebase editor.
   const rbSent = []

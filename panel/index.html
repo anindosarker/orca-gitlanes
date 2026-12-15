@@ -135,7 +135,7 @@
   .more { padding: 4px 22px; }
 
   /* Menus. */
-  #menu { position: fixed; z-index: 50; min-width: 190px; max-width: calc(100vw - 12px); max-height: 60vh; overflow-y: auto;
+  #menu { position: fixed; z-index: 120; min-width: 190px; max-width: calc(100vw - 12px); max-height: 60vh; overflow-y: auto;
           background: var(--orca-popover, var(--orca-background)); color: var(--orca-popover-foreground, var(--orca-foreground));
           border: 1px solid var(--line); border-radius: 6px; padding: 4px; box-shadow: 0 4px 18px rgba(0,0,0,.35); }
   .mi { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 3px 8px; border-radius: 4px; white-space: nowrap; }
@@ -464,6 +464,18 @@
          font-size: 12px; line-height: 1.3; white-space: pre-line; color: var(--orca-popover-foreground, var(--orca-foreground));
          background: var(--orca-popover); border-radius: var(--r-sm); box-shadow: 0 6px 18px -4px rgba(0,0,0,.6), 0 0 0 1px var(--line); }
   #tip.on { opacity: 1; }
+  #tip.interactive { pointer-events: auto; max-width: min(360px, calc(100vw - 12px)); max-height: min(65vh, 420px); padding: 0;
+                     display: flex; flex-direction: column; white-space: normal; }
+  #tip.interactive::before { content: ''; position: absolute; left: -6px; right: -6px; top: -10px; bottom: -10px; z-index: -1; }
+  #tip .tip-body { padding: 8px 10px; overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0;
+                   white-space: pre-wrap; word-break: break-word; line-height: 1.45; user-select: text; -webkit-user-select: text;
+                   cursor: text; outline: none; }
+  #tip .tip-bar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 4px 8px; flex: none;
+                  border-top: 1px solid var(--line); background: color-mix(in srgb, var(--orca-foreground) 4%, var(--orca-popover));
+                  border-radius: 0 0 var(--r-sm) var(--r-sm); }
+  #tip .tip-act { padding: 2px 8px; font-size: 11px; line-height: 1.5; border-radius: 5px; border: 1px solid var(--line);
+                  background: transparent; color: var(--orca-popover-foreground, var(--orca-foreground)); cursor: pointer; }
+  #tip .tip-act:hover { background: var(--hover); }
   #menu { min-width: 240px; padding: 6px; border-radius: 12px; font-size: 13px; }
   .mi { gap: 10px; padding: 8px 12px; border-radius: 8px; font-size: 13px; }
   .mi svg { width: 15px; height: 15px; color: var(--dim); }
@@ -682,7 +694,9 @@ const UI_ZH = {
   'Undo Commit': '撤销最新提交', 'Cherry Pick Commit…': '遴选此提交…', 'Revert Commit…': '还原此提交…',
   'Reset Current Branch to Here': '重置当前分支到此提交', 'Rebase Current Branch onto Here…': '变基到此提交…',
   'Checkout Commit…': '检出此提交…', 'Create Branch…': '在此创建分支…', 'Create Tag…': '在此创建标签…',
-  'Open All Changes': '打开全部变更', 'Copy SHA': '复制 SHA', 'Copy Message': '复制提交消息', 'Open Commit on Remote': '在远端打开提交',
+  'Open All Changes': '打开全部变更', 'Copy SHA': '复制 SHA', 'Copy Message': '复制提交消息', 'Copy As': '复制为',
+  'Copy Remote Branch URL': '复制远端分支链接', 'Copy Selection': '复制选中内容', 'Select All': '全选', 'Copy': '复制',
+  'Open Commit on Remote': '在远端打开提交',
   'Pull': '拉取', 'Push': '推送', 'Fetch': '抓取', 'Sync': '同步', 'Refresh': '刷新',
   'Checkout to…': '切换分支…', 'Show Git Output': '查看 Git 输出', 'No reflog entries.': '暂无操作日志。',
   'Nothing to commit': '无可提交更改', 'Enter a message': '请输入提交消息',
@@ -1309,7 +1323,7 @@ function renderSearchCompare() {
       if (!state.scResults.length) h += `<div class="quiet">${esc(L('No matching commits.'))}</div>`
       else {
         h += '<div class="sc-res">' + state.scResults.map((c) =>
-          `<div class="sc-item" data-act="openCommitAll" data-hash="${esc(c.hash)}" title="${esc(c.short + ' ' + c.subject)}">` +
+          `<div class="sc-item" data-act="openCommitAll" data-hash="${esc(c.hash)}" title="${esc(c.message || (c.short + ' ' + c.subject))}" data-tip-interactive="1">` +
           `<span class="code">${esc(c.short)}</span><span class="main">${esc(c.subject)}</span><span class="sub">${esc(c.author)}</span></div>`
         ).join('') + '</div>'
       }
@@ -1403,7 +1417,7 @@ function renderGraph(s) {
       const isHead = c.refs.some((r) => r === 'HEAD' || r.startsWith('HEAD -> '))
       const tip = `${c.subject}\n${c.author}, ${c.date}\n${c.short}`
       // Each row's graph is only as wide as its own lanes, so the subject starts where the graph ends.
-      return `<div class="row grow-row" data-act="openCommitDiff" data-hash="${esc(c.hash)}" title="${esc(tip)}">${laneSVG(row, row.width, isHead)}` +
+      return `<div class="row grow-row" data-act="openCommitDiff" data-hash="${esc(c.hash)}" title="${esc(tip)}" data-tip-interactive="1">${laneSVG(row, row.width, isHead)}` +
         `<span class="subject">${esc(c.subject)}</span><span class="badges">${refBadges(c.refs)}</span></div>`
     }).join('')
     if (state.moreCommits) h += '<div class="more"><button class="link" data-act="loadMore">Load more</button></div>'
@@ -1529,7 +1543,7 @@ function commitRowHTML(r, h) {
   const tips = tipsFor(c, h)
   // GitLens's description template is `${author, }${agoOrDate}`, and it words the current user as "You".
   const desc = `${c.you ? 'You' : c.author}, ${ago(c.timestamp)}`
-  return `<div class="crow ${unpublished ? 'unpub' : ''}" data-act="toggleCommitFiles" ${a} title="${esc(c.message)}">` +
+  return `<div class="crow ${unpublished ? 'unpub' : ''}" data-act="toggleCommitFiles" ${a} title="${esc(c.message)}" data-tip-interactive="1">` +
     `${icon('chevD', 'cchev' + (open ? '' : ' closed'))}${marker}` +
     `<span class="clab">${tips ? `<span class="ctips" title="${esc((c.refs || []).map((x) => x.name).join(', '))}">❰ ${esc(tips)} ❱➤</span>` : ''}<span class="csub">${esc(c.subject)}</span><span class="cdesc">${esc(desc)}</span></span>` +
     `<span class="cacts ${armed ? 'armed' : ''}">${acts}</span></div>` + (open ? commitExpandedHTML(c) : '')
@@ -1936,9 +1950,14 @@ function renderExplorer() {
 
 /* ---------- menus ---------- */
 let menuOpen = false
+let menuFromTip = false
 /** Which function redraws the open menu when a submenu row (or Back) is chosen. */
 let menuNav = null
-function openMenu(anchor, html, wire) {
+let hideTipNow = () => {}
+let isTipInteractiveOpen = () => false
+function openMenu(anchor, html, wire, opts) {
+  if (!opts || !opts.keepTip) hideTipNow()
+  menuFromTip = !!(opts && opts.keepTip)
   const m = $('menu')
   m.innerHTML = html
   m.classList.remove('hidden')
@@ -1949,7 +1968,7 @@ function openMenu(anchor, html, wire) {
   m.style.top = (r.bottom + h + 6 > window.innerHeight ? Math.max(6, r.top - h - 2) : r.bottom + 2) + 'px'
   if (wire) wire(m)
 }
-function closeMenu() { if (menuOpen) { $('menu').classList.add('hidden'); menuOpen = false } }
+function closeMenu() { if (menuOpen) { $('menu').classList.add('hidden'); menuOpen = false; menuFromTip = false } }
 /** A menu row: optional icon, label, and a quiet hint on the right (why it is off, or its state), as in Orca's own menus. */
 const mi = (label, act, extra = '', disabled = false, hint = '', ic = '') =>
   `<button class="mi" data-menu="${act}" ${extra} ${disabled ? 'disabled' : ''}>${ic ? icon(ic) : ''}<span class="lbl">${label}</span>${hint ? `<span class="hint">${esc(hint)}</span>` : ''}</button>`
@@ -2858,10 +2877,23 @@ const menuActions = {
   },
   cUndo(el) { actions.undoCommit(el) },
   cHash(el) { copyText(el.dataset.hash, 'Commit hash') },
-  cMessage(el) {
-    const c = state.history && state.history.items.find((i) => i.hash === el.dataset.hash)
-    if (c) copyText(c.message, 'Commit message')
+  async cMessage(el) {
+    const hash = el.dataset.hash
+    const c = (state.history && state.history.items.find((i) => i.hash === hash)) ||
+      (state.scResults && state.scResults.find((i) => i.hash === hash))
+    if (c && c.message) { copyText(c.message, 'Commit message'); return }
+    try {
+      const info = await req('scm.commitInfo', { hash })
+      if (info && info.message) copyText(info.message, 'Commit message')
+      else if (c && c.subject) copyText(c.subject, 'Commit message')
+    } catch (e) {
+      if (c && c.subject) copyText(c.subject, 'Commit message')
+      else fail(e)
+    }
   },
+  tipCopySel() { if (tipCtx.selectedText) copyText(tipCtx.selectedText, 'Selection') },
+  tipSelectAll() { tipCtx.selectAll() },
+  tipCopyAll() { if (tipCtx.fullText) copyText(tipCtx.fullText, 'Commit message') },
   async cRemote(el) {
     try {
       const { url } = await req('scm.remoteCommitUrl', { hash: el.dataset.hash })
@@ -3065,30 +3097,46 @@ function drawCommitMenu(key) {
     'Reset Current Branch to Here': mi('Soft — keep changes staged', 'ccDo', `${a} data-action="reset" data-mode="soft"`, off) + mi('Mixed — keep changes unstaged', 'ccDo', `${a} data-action="reset" data-mode="mixed"`, off) + mi('Hard — discard all changes', 'ccDo', `${a} data-action="reset" data-mode="hard"`, off),
     'Open Changes': mi('Open All Changes', 'openCommitAll', a, false, '', 'diff'),
     Browse: mi('Repository from Here', 'ccLink', `${a} data-kind="tree"`) + mi('Repository from Before Here', 'ccLink', `${a} data-kind="tree" data-before="1"`, c.parents.length === 0),
-    'Copy As': mi('Copy SHA', 'cHash', a, false, '', 'copy') + mi('Copy Message', 'cMessage', a, false, '', 'copy') + mi('Copy Remote Branch URL', 'ccCopyBranchUrl', a, false, '', 'copy')
+    'Copy As': mi(L('Copy SHA'), 'cHash', a, false, '', 'copy') + mi(L('Copy Message'), 'cMessage', a, false, '', 'copy') + mi(L('Copy Remote Branch URL'), 'ccCopyBranchUrl', a, false, '', 'copy')
   }
   const html = key
     ? `<button class="mi" data-menu="sub" data-sub="">${icon('chevR', 'flip')}<b>${esc(key)}</b></button><div class="msep"></div>${SUB[key]}`
     : (isHead && c.parents.length < 2 ? mi(L('Undo Commit'), 'cUndo', a, off, '', 'undo') : '') +
+      mi(L('Copy Message'), 'cMessage', a, false, '', 'copy') +
+      mi(L('Copy SHA'), 'cHash', a, false, '', 'copy') + '<div class="msep"></div>' +
       mi(L('Cherry Pick Commit…'), 'ccDo', `${a} data-action="cherry-pick"`, off || isHead) + mi(L('Revert Commit…'), 'ccDo', `${a} data-action="revert"`, off) +
       (unpublished ? mi(isHead ? L('Push') : 'Push to Here…', isHead ? 'push' : 'ccDo', `${a} data-action="push"`, busy, '', 'up') : '') +
       sub(L('Reset Current Branch to Here'), 'Reset Current Branch to Here') + mi(L('Rebase Current Branch onto Here…'), 'ccDo', `${a} data-action="rebase"`, off || isHead) +
       mi(L('Interactive Rebase from Here…'), 'cRebaseInteractive', a, off, '', 'history') +
       mi(L('Checkout Commit…'), 'ccDo', `${a} data-action="checkout"`, off || isHead) + '<div class="msep"></div>' +
       mi(L('Create Branch…'), 'ccBranch', a, busy) + mi(L('Create Tag…'), 'ccTag', a, busy) + '<div class="msep"></div>' +
-      sub('Open Changes', 'Open Changes') + sub('Browse', 'Browse') + sub('Copy As', 'Copy As') + '<div class="msep"></div>' +
+      sub('Open Changes', 'Open Changes') + sub('Browse', 'Browse') + sub(L('Copy As'), 'Copy As') + '<div class="msep"></div>' +
       mi(L('Open Commit on Remote'), 'cRemote', a, false, '', 'external')
   openMenu(anchor, html)
 }
 
 document.addEventListener('contextmenu', (e) => {
   const row = e.target.closest('.crow[data-hash]')
-  if (!row) return
-  e.preventDefault()
-  const at = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) }
-  commitCtx = { hash: row.dataset.hash, anchor: at }
-  menuNav = drawCommitMenu
-  drawCommitMenu('')
+  if (row) {
+    e.preventDefault()
+    const at = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) }
+    commitCtx = { hash: row.dataset.hash, anchor: at }
+    menuNav = drawCommitMenu
+    drawCommitMenu('')
+    return
+  }
+  const simpleCommit = e.target.closest('.sc-item[data-hash], .grow-row[data-hash]')
+  if (simpleCommit) {
+    e.preventDefault()
+    const at = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) }
+    const a = `data-hash="${esc(simpleCommit.dataset.hash)}"`
+    menuNav = null
+    openMenu(at,
+      mi(L('Open All Changes'), 'openCommitAll', a, false, '', 'diff') + '<div class="msep"></div>' +
+      mi(L('Copy Message'), 'cMessage', a, false, '', 'copy') +
+      mi(L('Copy SHA'), 'cHash', a, false, '', 'copy') + '<div class="msep"></div>' +
+      mi(L('Open Commit on Remote'), 'cRemote', a, false, '', 'external'))
+  }
 })
 
 // Right-clicking a file inside an expanded commit.
@@ -3185,33 +3233,240 @@ async function start() {
 start()
 // Git changes made in a terminal never reach us as events, so poll while the panel is visible.
 setInterval(() => {
-  if (document.visibilityState === 'visible' && !state.busy && !menuOpen) refresh()
+  if (document.visibilityState === 'visible' && !state.busy && !menuOpen && !isTipInteractiveOpen()) refresh()
 }, 3000)
 
-/* Short, instant tooltips for every control: the native `title` is moved into data-tip and drawn by one styled element. */
+/* Tooltips for controls, plus stay-open selectable/copyable popovers for commit messages (`data-tip-interactive="1"`). */
+const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
 ;(() => {
   const tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip)
-  let timer = null, cur = null
-  const hide = () => { clearTimeout(timer); timer = null; cur = null; tip.classList.remove('on') }
+  let showTimer = null, hideTimer = null, cur = null, interactive = false, tipHovered = false, selecting = false, fullText = ''
+  let bodyEl = null, copyBtnEl = null
+
+  const clearTimers = () => {
+    clearTimeout(showTimer); showTimer = null
+    clearTimeout(hideTimer); hideTimer = null
+  }
+  const getTipSelectedText = () => {
+    if (!interactive || !bodyEl || !tip.classList.contains('on')) return ''
+    const sel = window.getSelection && window.getSelection()
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return ''
+    const range = sel.getRangeAt(0)
+    const node = range.commonAncestorContainer
+    if (node !== bodyEl && !bodyEl.contains(node)) return ''
+    return sel.toString()
+  }
+  const hasTipSelection = () => getTipSelectedText().length > 0
+  const selectAllTip = () => {
+    if (!interactive || !bodyEl || !tip.classList.contains('on')) return
+    const sel = window.getSelection && window.getSelection()
+    if (!sel) return
+    bodyEl.focus({ preventScroll: true })
+    const range = document.createRange()
+    range.selectNodeContents(bodyEl)
+    sel.removeAllRanges()
+    sel.addRange(range)
+    syncCopyBtnLabel()
+  }
+  const syncCopyBtnLabel = () => {
+    if (!copyBtnEl) return
+    const sel = getTipSelectedText()
+    copyBtnEl.textContent = sel && sel !== fullText ? L('Copy Selection') : L('Copy')
+  }
+  const hide = () => {
+    clearTimers()
+    cur = null; interactive = false; tipHovered = false; selecting = false; fullText = ''
+    bodyEl = null; copyBtnEl = null
+    tip.classList.remove('on', 'interactive')
+    tip.textContent = ''
+  }
+  const scheduleHide = (delay = 260) => {
+    clearTimeout(hideTimer)
+    hideTimer = setTimeout(() => {
+      if (tipHovered || selecting || hasTipSelection() || menuFromTip) return
+      hide()
+    }, delay)
+  }
+  const positionTip = (r) => {
+    const w = tip.offsetWidth, h = tip.offsetHeight
+    const gap = interactive ? 2 : 6
+    tip.style.left = Math.max(6, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 6)) + 'px'
+    tip.style.top = (r.bottom + h + gap + 4 > window.innerHeight ? Math.max(6, r.top - h - gap) : r.bottom + gap) + 'px'
+  }
   const show = (el) => {
     const text = el.dataset.tip
     if (!text || !document.contains(el)) return
-    tip.textContent = text; tip.classList.add('on')
-    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight
-    tip.style.left = Math.max(6, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 6)) + 'px'
-    tip.style.top = (r.bottom + h + 10 > window.innerHeight ? Math.max(6, r.top - h - 6) : r.bottom + 6) + 'px'
+    interactive = el.dataset.tipInteractive === '1'
+    fullText = text
+    tip.classList.toggle('interactive', interactive)
+    if (interactive) {
+      tip.innerHTML = ''
+      bodyEl = document.createElement('div')
+      bodyEl.className = 'tip-body'
+      bodyEl.tabIndex = -1
+      bodyEl.textContent = text
+      const bar = document.createElement('div')
+      bar.className = 'tip-bar'
+      const selBtn = document.createElement('button')
+      selBtn.type = 'button'; selBtn.className = 'tip-act'; selBtn.dataset.tipAct = 'selectAll'
+      selBtn.textContent = L('Select All')
+      copyBtnEl = document.createElement('button')
+      copyBtnEl.type = 'button'; copyBtnEl.className = 'tip-act'; copyBtnEl.dataset.tipAct = 'copy'
+      copyBtnEl.textContent = L('Copy')
+      bar.append(selBtn, copyBtnEl)
+      tip.append(bodyEl, bar)
+    } else {
+      bodyEl = null; copyBtnEl = null
+      tip.textContent = text
+    }
+    tip.classList.add('on')
+    positionTip(el.getBoundingClientRect())
   }
+
+  hideTipNow = hide
+  isTipInteractiveOpen = () => interactive && tip.classList.contains('on')
+  tipCtx.selectAll = selectAllTip
+
+  tip.addEventListener('mouseenter', () => {
+    if (!interactive) return
+    tipHovered = true
+    clearTimers()
+  })
+  tip.addEventListener('mouseleave', (e) => {
+    if (!interactive) return
+    tipHovered = false
+    if (cur && e.relatedTarget && cur.contains(e.relatedTarget)) return
+    scheduleHide(220)
+  })
+  tip.addEventListener('mousedown', (e) => {
+    if (!interactive) return
+    const actBtn = e.target.closest && e.target.closest('[data-tip-act]')
+    if (actBtn) {
+      // Prevent clearing current text selection before the click handler reads it.
+      e.preventDefault()
+      return
+    }
+    selecting = true
+    clearTimeout(hideTimer); hideTimer = null
+  })
+  tip.addEventListener('click', (e) => {
+    if (!interactive) return
+    const actBtn = e.target.closest && e.target.closest('[data-tip-act]')
+    if (!actBtn) return
+    e.stopPropagation()
+    if (actBtn.dataset.tipAct === 'selectAll') {
+      selectAllTip()
+    } else if (actBtn.dataset.tipAct === 'copy') {
+      const sel = getTipSelectedText()
+      if (sel) copyText(sel, 'Selection')
+      else copyText(fullText, 'Commit message')
+    }
+  })
+  tip.addEventListener('contextmenu', (e) => {
+    if (!interactive || !tip.classList.contains('on')) return
+    e.preventDefault()
+    e.stopPropagation()
+    const sel = getTipSelectedText()
+    tipCtx.selectedText = sel
+    tipCtx.fullText = fullText
+    const at = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) }
+    menuNav = null
+    openMenu(at,
+      (sel ? mi(L('Copy Selection'), 'tipCopySel', '', false, '', 'copy') : '') +
+      mi(L('Select All'), 'tipSelectAll', '', false, '', 'check') +
+      mi(L('Copy Message'), 'tipCopyAll', '', false, '', 'copy'),
+      null, { keepTip: true })
+  })
+
+  document.addEventListener('mouseup', () => {
+    if (!selecting) return
+    selecting = false
+    syncCopyBtnLabel()
+  })
+  document.addEventListener('selectionchange', () => {
+    if (interactive && tip.classList.contains('on')) syncCopyBtnLabel()
+  })
   document.addEventListener('mouseover', (e) => {
+    if (tip.contains(e.target)) {
+      if (interactive) { tipHovered = true; clearTimers() }
+      return
+    }
     const el = e.target.closest && e.target.closest('[title],[data-tip]')
-    if (!el || el === cur) return
+    if (!el) return
+    if (el === cur) {
+      if (interactive) { clearTimeout(hideTimer); hideTimer = null }
+      return
+    }
+    if (interactive && tip.classList.contains('on')) {
+      if (tipHovered || selecting || hasTipSelection() || menuFromTip) return
+      // Keep the interactive popover alive briefly while the pointer moves diagonally toward it.
+      if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title') }
+      if (!el.dataset.tip) return
+      clearTimeout(showTimer)
+      showTimer = setTimeout(() => {
+        if (tipHovered || selecting || hasTipSelection() || menuFromTip) return
+        cur = el
+        show(el)
+      }, 240)
+      return
+    }
     hide()
     if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title') }
     if (!el.dataset.tip) return
-    cur = el; timer = setTimeout(() => show(el), 250)
+    cur = el; showTimer = setTimeout(() => show(el), 250)
   })
-  document.addEventListener('mouseout', (e) => { if (cur && !cur.contains(e.relatedTarget)) hide() })
-  document.addEventListener('mousedown', hide)
-  document.addEventListener('scroll', hide, true)
+  document.addEventListener('mouseout', (e) => {
+    if (!cur) return
+    const next = e.relatedTarget
+    if (next && (cur.contains(next) || (interactive && tip.contains(next)))) return
+    if (interactive && tip.classList.contains('on')) {
+      scheduleHide(280)
+    } else if (cur.dataset.tipInteractive === '1' && showTimer) {
+      clearTimeout(showTimer); showTimer = null; cur = null
+    } else {
+      hide()
+    }
+  })
+  document.addEventListener('mousedown', (e) => {
+    if (tip.contains(e.target)) return
+    if (menuFromTip && e.target.closest && e.target.closest('#menu')) return
+    hide()
+  })
+  document.addEventListener('scroll', (e) => {
+    if (tip.contains(e.target)) return
+    if (interactive && tip.classList.contains('on') && (tipHovered || selecting || hasTipSelection())) return
+    hide()
+  }, true)
+  document.addEventListener('keydown', (e) => {
+    if (!interactive || !tip.classList.contains('on')) return
+    if (e.key === 'Escape') { hide(); return }
+    const mod = e.metaKey || e.ctrlKey
+    if (!mod) return
+    const k = e.key.toLowerCase()
+    const activeInTip = tip.contains(document.activeElement)
+    if (k === 'a' && (tipHovered || activeInTip || hasTipSelection())) {
+      e.preventDefault()
+      selectAllTip()
+    } else if (k === 'c') {
+      const sel = getTipSelectedText()
+      if (sel) {
+        e.preventDefault()
+        copyText(sel, 'Selection')
+      } else if (tipHovered || activeInTip) {
+        const winSel = window.getSelection && window.getSelection()
+        if (!winSel || winSel.isCollapsed) {
+          e.preventDefault()
+          copyText(fullText, 'Commit message')
+        }
+      }
+    }
+  })
+  document.addEventListener('copy', (e) => {
+    const sel = getTipSelectedText()
+    if (!sel) return
+    if (e.clipboardData) { e.clipboardData.setData('text/plain', sel); e.preventDefault() }
+    copyText(sel, 'Selection')
+  })
 })()
 </script>
 </body>

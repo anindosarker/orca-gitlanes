@@ -1233,6 +1233,68 @@ check(called('scm.commit', (i) => i.message === 'hello'), 'commit request')
   if (!d.querySelector('#explorer .tabs')) await click('[data-act="toggle"][data-key="explorer"]')
   await click('[data-act="exploreTab"][data-tab="reflog"]')
   check(called('scm.reflog') && d.querySelector('#explorer .xrow.reflog') !== null, 'Explorer Reflog tab loads and renders reflog entries')
+
+  // v1.2.1: Top-level Copy Message in commit context menu + stay-open selectable/copyable hover message popover.
+  const cRow = d.querySelector('#commits .crow[data-hash]')
+  await rightClick(cRow)
+  check(d.querySelector('#menu [data-menu="cMessage"]') !== null, 'commit right-click menu directly exposes top-level Copy Message without opening a submenu')
+  const copyBeforeTopMenu = calls.filter(([n]) => n === 'scm.copy').length
+  await click('#menu [data-menu="cMessage"]')
+  check(
+    calls.filter(([n]) => n === 'scm.copy').length === copyBeforeTopMenu + 1 &&
+      calls.filter(([n]) => n === 'scm.copy').at(-1)[1].text.includes('Top <b>commit</b>'),
+    'top-level Copy Message copies full commit message'
+  )
+
+  // Hovering a commit row opens #tip.interactive, stays open when mouse enters #tip, and supports select-all & partial copy.
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  cRow.dispatchEvent(new w.MouseEvent('mouseover', { bubbles: true }))
+  await wait(300)
+  const tipEl = d.getElementById('tip')
+  check(tipEl.classList.contains('on') && tipEl.classList.contains('interactive'), 'hovering commit opens interactive message popover')
+  const tipBody = tipEl.querySelector('.tip-body')
+  check(tipBody && tipBody.textContent.includes('Top <b>commit</b>'), 'popover body renders commit message text')
+  cRow.dispatchEvent(new w.MouseEvent('mouseout', { bubbles: true, relatedTarget: tipEl }))
+  tipEl.dispatchEvent(new w.MouseEvent('mouseenter', { bubbles: false }))
+  await wait(350)
+  check(tipEl.classList.contains('on'), 'moving pointer onto message popover keeps it open without disappearing')
+
+  // Select All button selects full message inside .tip-body and Copy copies it.
+  tipEl.querySelector('[data-tip-act="selectAll"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }))
+  check(w.getSelection().toString() === tipBody.textContent, 'Select All selects full commit message text inside popover')
+  const copyBeforeAll = calls.filter(([n]) => n === 'scm.copy').length
+  tipEl.querySelector('[data-tip-act="copy"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }))
+  await tick()
+  check(
+    calls.filter(([n]) => n === 'scm.copy').length === copyBeforeAll + 1 &&
+      calls.filter(([n]) => n === 'scm.copy').at(-1)[1].text === tipBody.textContent,
+    'Copy after Select All copies full commit message via worker clipboard'
+  )
+
+  // Partial text selection copy via Cmd/Ctrl+C copies only the selected substring.
+  const textNode = tipBody.firstChild
+  const partialRange = d.createRange()
+  partialRange.setStart(textNode, 0)
+  partialRange.setEnd(textNode, 3)
+  const sel = w.getSelection()
+  sel.removeAllRanges(); sel.addRange(partialRange)
+  const copyBeforePartial = calls.filter(([n]) => n === 'scm.copy').length
+  d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'c', metaKey: true, bubbles: true, cancelable: true }))
+  await tick()
+  check(
+    calls.filter(([n]) => n === 'scm.copy').length === copyBeforePartial + 1 &&
+      calls.filter(([n]) => n === 'scm.copy').at(-1)[1].text === 'Top',
+    'Cmd+C with partial selection inside popover copies only the selected substring'
+  )
+
+  // Right-clicking inside the message popover opens copy menu while keeping popover open.
+  tipBody.dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }))
+  await tick()
+  check(tipEl.classList.contains('on') && d.querySelector('#menu [data-menu="tipCopySel"]') !== null && d.querySelector('#menu [data-menu="tipCopyAll"]') !== null, 'right-clicking inside popover shows Copy Selection and Copy Message while keeping popover open')
+  await click('#menu [data-menu="tipCopySel"]')
+  check(calls.filter(([n]) => n === 'scm.copy').at(-1)[1].text === 'Top', 'popover context menu Copy Selection copies selected text')
+  d.body.dispatchEvent(new w.MouseEvent('mousedown', { bubbles: true }))
+  check(!tipEl.classList.contains('on'), 'clicking outside closes the interactive message popover')
 }
 console.log(errors.length ? errors.join('\n') : `panel smoke OK (${calls.length} requests)`)
 process.exit(errors.length ? 1 : 0)

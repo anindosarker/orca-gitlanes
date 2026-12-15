@@ -154,7 +154,7 @@
   .blk button svg { width: 14px; height: 14px; stroke-width: 1.6; }
   .blk button.sure { background: var(--del); color: #fff; opacity: 1; }
   table.diff.pick td.no { cursor: pointer; }
-  .cmenu { position: fixed; z-index: 50; min-width: 210px; padding: 4px; background: var(--orca-popover, var(--orca-background)); color: var(--orca-foreground);
+  .cmenu { position: fixed; z-index: 120; min-width: 210px; padding: 4px; background: var(--orca-popover, var(--orca-background)); color: var(--orca-foreground);
            border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 12px; }
   .cmenu button { display: block; width: 100%; text-align: left; padding: 5px 10px; border-radius: 4px; }
   .cmenu button:hover:not([disabled]) { background: var(--hover); }
@@ -308,6 +308,18 @@
   #tip { position: fixed; z-index: 100; pointer-events: none; opacity: 0; transition: opacity .08s; max-width: 260px; padding: 4px 8px; font-size: 12px;
          line-height: 1.3; white-space: pre-line; background: var(--orca-popover); border-radius: var(--r-sm); box-shadow: 0 6px 18px -4px rgba(0,0,0,.6), 0 0 0 1px var(--line); }
   #tip.on { opacity: 1; }
+  #tip.interactive { pointer-events: auto; max-width: min(460px, calc(100vw - 24px)); max-height: min(65vh, 420px); padding: 0;
+                     display: flex; flex-direction: column; white-space: normal; }
+  #tip.interactive::before { content: ''; position: absolute; left: -6px; right: -6px; top: -10px; bottom: -10px; z-index: -1; }
+  #tip .tip-body { padding: 8px 10px; overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0;
+                   white-space: pre-wrap; word-break: break-word; line-height: 1.45; user-select: text; -webkit-user-select: text;
+                   cursor: text; outline: none; }
+  #tip .tip-bar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 4px 8px; flex: none;
+                  border-top: 1px solid var(--line); background: color-mix(in srgb, var(--orca-foreground) 4%, var(--orca-popover));
+                  border-radius: 0 0 var(--r-sm) var(--r-sm); }
+  #tip .tip-act { padding: 2px 8px; font-size: 11px; line-height: 1.5; border-radius: 5px; border: 1px solid var(--line);
+                  background: transparent; color: var(--orca-foreground); cursor: pointer; }
+  #tip .tip-act:hover { background: var(--hover); }
   @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
   .sk { display: inline-block; border-radius: 6px; vertical-align: middle;
         background: linear-gradient(90deg, var(--hover) 30%, color-mix(in srgb, var(--orca-foreground) 15%, transparent) 50%, var(--hover) 70%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
@@ -435,7 +447,8 @@ const I18N_ZH = {
   'Reset Branch Here (Soft)': '软重置到此提交 (Soft)', 'Reset Branch Here (Mixed)': '混合重置到此提交 (Mixed)',
   'Reset Branch Here (Hard)': '硬重置到此提交 (Hard)', 'Click again to hard reset': '再次点击确认硬重置',
   'Rebase Current Branch Onto Here': '变基到此提交', 'Checkout Detached': '分离头指针检出',
-  'Copy Commit Message': '复制提交消息', 'Confirm': '确认', 'Cancel': '取消',
+  'Copy Commit Message': '复制提交消息', 'Message copied.': '已复制提交消息。', 'Selection copied.': '已复制选中内容。',
+  'Copy Selection': '复制选中内容', 'Select All': '全选', 'Copy': '复制', 'Confirm': '确认', 'Cancel': '取消',
   'Branch name': '分支名', 'Tag name': '标签名',
   'Conversation': '讨论', 'Commits': '提交', 'Files changed': '文件变更', 'Open on GitHub': '在 GitHub 打开', 'Checkout': '检出分支',
   'Parents': '父提交', 'No commits match this query.': '没有匹配的提交。', 'Uncommitted': '未提交',
@@ -1501,7 +1514,7 @@ function graphPageHTML() {
       }).join('')
       h += `<div class="g-row ${sel}" data-act="graphSelect" data-hash="${esc(c.hash)}" data-subject="${esc(c.subject || '')}" data-parent="${esc((c.parents && c.parents[0]) || '')}">` +
         `${lane}${refs ? `<span class="g-badges">${refs}</span>` : ''}` +
-        `<span class="g-sub" title="${esc(c.subject)}">${esc(c.subject)}</span>` +
+        `<span class="g-sub" title="${esc(c.message || c.subject)}" data-tip-interactive="1">${esc(c.subject)}</span>` +
         `<span class="g-author">${esc(c.author)}</span>` +
         `<span class="g-date">${esc(c.date || relTime(c.timestamp))}</span>` +
         `<span class="g-sha">${esc(c.short)}</span></div>`
@@ -1528,6 +1541,7 @@ function graphPageHTML() {
       `<div class="meta"><span>${esc(info.author)}</span><span>${info.timestamp ? esc(dateFmt.format(new Date(info.timestamp * 1000))) : ''}</span>` +
       `<span class="hash">${esc(info.short)}</span>` +
       `<button class="btn" data-act="copySha" data-hash="${esc(info.hash)}">${esc(tr('Copy SHA'))}</button>` +
+      `<button class="btn" data-act="copyCommitMsg" data-hash="${esc(info.hash)}">${esc(tr('Copy Commit Message'))}</button>` +
       `<button class="btn" data-act="graphOpenCommitTab" data-hash="${esc(info.hash)}">${esc(tr('Open in Tab'))}</button></div>`
     const bodyLines = (info.message || '').split('\n').slice(1).join('\n').trim()
     if (bodyLines) h += `<div class="body">${esc(bodyLines)}</div>`
@@ -2059,7 +2073,15 @@ document.addEventListener('contextmenu', (e) => {
         else if (actName === 'cmpWork') await request('scm.compareOpen', { from: hash, fromLabel: hash.slice(0, 7), toLabel: 'Working Tree' })
         else if (actName === 'rebaseFrom') await request('scm.rebaseOpen', { base: parent || 'ROOT' })
         else if (actName === 'copySha') { await request('scm.copy', { text: hash }); toast(tr('SHA copied.')) }
-        else if (actName === 'copyMsg') { await request('scm.copy', { text: subj }); toast(tr('Copy Commit Message')) }
+        else if (actName === 'copyMsg') {
+          const hit = (state.graphCommits || []).find((x) => x.hash === hash)
+          let msg = hit && hit.message ? hit.message : ''
+          if (!msg) {
+            try { const ci = await request('scm.commitInfo', { hash }); if (ci && ci.message) msg = ci.message } catch {}
+          }
+          await request('scm.copy', { text: msg || subj })
+          toast(tr('Message copied.'))
+        }
         else if (actName === 'branch' || actName === 'tag') {
           state.graphPrompt = { kind: actName, hash, value: '' }
           render()
@@ -2408,6 +2430,16 @@ document.addEventListener('click', async (e) => {
     if (a === 'copySha') {
       e.stopPropagation()
       request('scm.copy', { text: act_.dataset.hash }).then(() => toast(tr('SHA copied.'))).catch((err) => toast(errText(err), true))
+      return
+    }
+    if (a === 'copyCommitMsg') {
+      e.stopPropagation()
+      const hash = act_.dataset.hash
+      const msg = (state.graphInfo && state.graphInfo.hash === hash && state.graphInfo.message) ||
+        (state.info && state.info.hash === hash && state.info.message) || ''
+      const copyNow = (text) => request('scm.copy', { text }).then(() => toast(tr('Message copied.'))).catch((err) => toast(errText(err), true))
+      if (msg) { copyNow(msg); return }
+      request('scm.commitInfo', { hash }).then((ci) => copyNow((ci && (ci.message || ci.subject)) || '')).catch((err) => toast(errText(err), true))
       return
     }
     if (a === 'fhBlame') {
@@ -2796,29 +2828,236 @@ orca.document.onDidChange((doc) => {
   show(stub)
 })
 
-/* Short, instant tooltips: the native `title` is moved into data-tip and drawn by one styled element. */
+/* Tooltips for controls, plus stay-open selectable/copyable popovers for commit messages (`data-tip-interactive="1"`). */
 ;(() => {
   const tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip)
-  let timer = null, cur = null
-  const hide = () => { clearTimeout(timer); timer = null; cur = null; tip.classList.remove('on') }
+  let showTimer = null, hideTimer = null, cur = null, interactive = false, tipHovered = false, selecting = false, fullText = ''
+  let bodyEl = null, copyBtnEl = null, tipMenuOpen = false
+
+  const clearTimers = () => {
+    clearTimeout(showTimer); showTimer = null
+    clearTimeout(hideTimer); hideTimer = null
+  }
+  const getTipSelectedText = () => {
+    if (!interactive || !bodyEl || !tip.classList.contains('on')) return ''
+    const sel = window.getSelection && window.getSelection()
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return ''
+    const range = sel.getRangeAt(0)
+    const node = range.commonAncestorContainer
+    if (node !== bodyEl && !bodyEl.contains(node)) return ''
+    return sel.toString()
+  }
+  const hasTipSelection = () => getTipSelectedText().length > 0
+  const selectAllTip = () => {
+    if (!interactive || !bodyEl || !tip.classList.contains('on')) return
+    const sel = window.getSelection && window.getSelection()
+    if (!sel) return
+    bodyEl.focus({ preventScroll: true })
+    const range = document.createRange()
+    range.selectNodeContents(bodyEl)
+    sel.removeAllRanges()
+    sel.addRange(range)
+    syncCopyBtnLabel()
+  }
+  const syncCopyBtnLabel = () => {
+    if (!copyBtnEl) return
+    const sel = getTipSelectedText()
+    copyBtnEl.textContent = sel && sel !== fullText ? tr('Copy Selection') : tr('Copy')
+  }
+  const hide = () => {
+    clearTimers()
+    cur = null; interactive = false; tipHovered = false; selecting = false; tipMenuOpen = false; fullText = ''
+    bodyEl = null; copyBtnEl = null
+    tip.classList.remove('on', 'interactive')
+    tip.textContent = ''
+  }
+  const scheduleHide = (delay = 260) => {
+    clearTimeout(hideTimer)
+    hideTimer = setTimeout(() => {
+      if (tipHovered || selecting || hasTipSelection() || tipMenuOpen) return
+      hide()
+    }, delay)
+  }
+  const copyViaWorker = (text, isSel) => {
+    request('scm.copy', { text }).then(() => toast(tr(isSel ? 'Selection copied.' : 'Message copied.'))).catch((err) => toast(errText(err), true))
+  }
+  const show = (el) => {
+    const text = el.dataset.tip
+    if (!text || !document.contains(el)) return
+    interactive = el.dataset.tipInteractive === '1'
+    fullText = text
+    tip.classList.toggle('interactive', interactive)
+    if (interactive) {
+      tip.innerHTML = ''
+      bodyEl = document.createElement('div')
+      bodyEl.className = 'tip-body'
+      bodyEl.tabIndex = -1
+      bodyEl.textContent = text
+      const bar = document.createElement('div')
+      bar.className = 'tip-bar'
+      const selBtn = document.createElement('button')
+      selBtn.type = 'button'; selBtn.className = 'tip-act'; selBtn.dataset.tipAct = 'selectAll'
+      selBtn.textContent = tr('Select All')
+      copyBtnEl = document.createElement('button')
+      copyBtnEl.type = 'button'; copyBtnEl.className = 'tip-act'; copyBtnEl.dataset.tipAct = 'copy'
+      copyBtnEl.textContent = tr('Copy')
+      bar.append(selBtn, copyBtnEl)
+      tip.append(bodyEl, bar)
+    } else {
+      bodyEl = null; copyBtnEl = null
+      tip.textContent = text
+    }
+    tip.classList.add('on')
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight
+    const gap = interactive ? 2 : 6
+    tip.style.left = Math.max(6, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 6)) + 'px'
+    tip.style.top = (r.bottom + h + gap + 4 > window.innerHeight ? Math.max(6, r.top - h - gap) : r.bottom + gap) + 'px'
+  }
+
+  tip.addEventListener('mouseenter', () => {
+    if (!interactive) return
+    tipHovered = true
+    clearTimers()
+  })
+  tip.addEventListener('mouseleave', (e) => {
+    if (!interactive) return
+    tipHovered = false
+    if (cur && e.relatedTarget && cur.contains(e.relatedTarget)) return
+    scheduleHide(220)
+  })
+  tip.addEventListener('mousedown', (e) => {
+    if (!interactive) return
+    const actBtn = e.target.closest && e.target.closest('[data-tip-act]')
+    if (actBtn) { e.preventDefault(); return }
+    selecting = true
+    clearTimeout(hideTimer); hideTimer = null
+  })
+  tip.addEventListener('click', (e) => {
+    if (!interactive) return
+    const actBtn = e.target.closest && e.target.closest('[data-tip-act]')
+    if (!actBtn) return
+    e.stopPropagation()
+    if (actBtn.dataset.tipAct === 'selectAll') selectAllTip()
+    else if (actBtn.dataset.tipAct === 'copy') {
+      const sel = getTipSelectedText()
+      copyViaWorker(sel || fullText, !!sel)
+    }
+  })
+  tip.addEventListener('contextmenu', (e) => {
+    if (!interactive || !tip.classList.contains('on')) return
+    e.preventDefault(); e.stopPropagation()
+    closeMenu()
+    const sel = getTipSelectedText()
+    tipMenuOpen = true
+    const menu = document.createElement('div')
+    menu.className = 'cmenu'; menu.id = 'cmenu'
+    menu.innerHTML =
+      (sel ? `<button data-tcm="copySel">${esc(tr('Copy Selection'))}</button>` : '') +
+      `<button data-tcm="selectAll">${esc(tr('Select All'))}</button>` +
+      `<button data-tcm="copyAll">${esc(tr('Copy Commit Message'))}</button>`
+    document.body.appendChild(menu)
+    menu.style.left = Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 6) + 'px'
+    menu.style.top = Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 6) + 'px'
+    menu.addEventListener('mousedown', (ev) => ev.preventDefault())
+    menu.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-tcm]')
+      if (!b) return
+      closeMenu(); tipMenuOpen = false
+      if (b.dataset.tcm === 'copySel') copyViaWorker(sel, true)
+      else if (b.dataset.tcm === 'selectAll') selectAllTip()
+      else if (b.dataset.tcm === 'copyAll') copyViaWorker(fullText, false)
+    })
+  })
+
+  document.addEventListener('mouseup', () => {
+    if (!selecting) return
+    selecting = false
+    syncCopyBtnLabel()
+  })
+  document.addEventListener('selectionchange', () => {
+    if (interactive && tip.classList.contains('on')) syncCopyBtnLabel()
+  })
   document.addEventListener('mouseover', (e) => {
+    if (tip.contains(e.target)) {
+      if (interactive) { tipHovered = true; clearTimers() }
+      return
+    }
     const el = e.target.closest && e.target.closest('[title],[data-tip]')
-    if (!el || el === cur) return
+    if (!el) return
+    if (el === cur) {
+      if (interactive) { clearTimeout(hideTimer); hideTimer = null }
+      return
+    }
+    if (interactive && tip.classList.contains('on')) {
+      if (tipHovered || selecting || hasTipSelection() || tipMenuOpen) return
+      if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title') }
+      if (!el.dataset.tip) return
+      clearTimeout(showTimer)
+      showTimer = setTimeout(() => {
+        if (tipHovered || selecting || hasTipSelection() || tipMenuOpen) return
+        cur = el
+        show(el)
+      }, 240)
+      return
+    }
     hide()
     if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title') }
     if (!el.dataset.tip) return
     cur = el
-    timer = setTimeout(() => {
-      if (!document.contains(el)) return
-      tip.textContent = el.dataset.tip; tip.classList.add('on')
-      const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight
-      tip.style.left = Math.max(6, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 6)) + 'px'
-      tip.style.top = (r.bottom + h + 10 > window.innerHeight ? Math.max(6, r.top - h - 6) : r.bottom + 6) + 'px'
-    }, 250)
+    showTimer = setTimeout(() => show(el), 250)
   })
-  document.addEventListener('mouseout', (e) => { if (cur && !cur.contains(e.relatedTarget)) hide() })
-  document.addEventListener('mousedown', hide)
-  document.addEventListener('scroll', hide, true)
+  document.addEventListener('mouseout', (e) => {
+    if (!cur) return
+    const next = e.relatedTarget
+    if (next && (cur.contains(next) || (interactive && tip.contains(next)))) return
+    if (interactive && tip.classList.contains('on')) scheduleHide(280)
+    else if (cur.dataset.tipInteractive === '1' && showTimer) { clearTimeout(showTimer); showTimer = null; cur = null }
+    else hide()
+  })
+  document.addEventListener('mousedown', (e) => {
+    if (tip.contains(e.target)) return
+    if (tipMenuOpen && e.target.closest && e.target.closest('#cmenu')) return
+    tipMenuOpen = false
+    hide()
+  })
+  document.addEventListener('contextmenu', (e) => {
+    if (!tip.contains(e.target)) hide()
+  }, true)
+  document.addEventListener('scroll', (e) => {
+    if (tip.contains(e.target)) return
+    if (interactive && tip.classList.contains('on') && (tipHovered || selecting || hasTipSelection())) return
+    hide()
+  }, true)
+  document.addEventListener('keydown', (e) => {
+    if (!interactive || !tip.classList.contains('on')) return
+    if (e.key === 'Escape') { hide(); return }
+    const mod = e.metaKey || e.ctrlKey
+    if (!mod) return
+    const k = e.key.toLowerCase()
+    const activeInTip = tip.contains(document.activeElement)
+    if (k === 'a' && (tipHovered || activeInTip || hasTipSelection())) {
+      e.preventDefault()
+      selectAllTip()
+    } else if (k === 'c') {
+      const sel = getTipSelectedText()
+      if (sel) {
+        e.preventDefault()
+        copyViaWorker(sel, true)
+      } else if (tipHovered || activeInTip) {
+        const winSel = window.getSelection && window.getSelection()
+        if (!winSel || winSel.isCollapsed) {
+          e.preventDefault()
+          copyViaWorker(fullText, false)
+        }
+      }
+    }
+  })
+  document.addEventListener('copy', (e) => {
+    const sel = getTipSelectedText()
+    if (!sel) return
+    if (e.clipboardData) { e.clipboardData.setData('text/plain', sel); e.preventDefault() }
+    copyViaWorker(sel, true)
+  })
 })()
 </script>
 </body>
