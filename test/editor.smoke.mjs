@@ -788,9 +788,12 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   gSel.removeAllRanges(); gSel.addRange(gRange)
   gTip.querySelector('[data-tip-act="copy"]').dispatchEvent(new gr.w.MouseEvent('click', { bubbles: true }))
   await tick()
-  check(copiedTexts.at(-1) === 'Fix price', 'Commit Graph popover Copy copies partial selection')
-  gr.d.body.dispatchEvent(new gr.w.MouseEvent('mousedown', { bubbles: true }))
-  check(!gTip.classList.contains('on'), 'clicking outside closes Commit Graph popover')
+  check(copiedTexts.at(-1) === 'Fix price' && !gTip.classList.contains('on'), 'Commit Graph popover Copy copies partial selection and immediately closes popover')
+  gSub.dispatchEvent(new gr.w.MouseEvent('mouseover', { bubbles: true }))
+  await wait(300)
+  check(gTip.classList.contains('on'), 'Commit Graph popover re-opens on hover')
+  gr.w.dispatchEvent(new gr.w.Event('blur'))
+  check(!gTip.classList.contains('on'), 'window blur closes Commit Graph popover')
 
   // 4. Visual Interactive Rebase editor.
   const rbSent = []

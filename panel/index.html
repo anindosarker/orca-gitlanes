@@ -2891,9 +2891,9 @@ const menuActions = {
       else fail(e)
     }
   },
-  tipCopySel() { if (tipCtx.selectedText) copyText(tipCtx.selectedText, 'Selection') },
+  tipCopySel() { if (tipCtx.selectedText) { copyText(tipCtx.selectedText, 'Selection'); hideTipNow() } },
   tipSelectAll() { tipCtx.selectAll() },
-  tipCopyAll() { if (tipCtx.fullText) copyText(tipCtx.fullText, 'Commit message') },
+  tipCopyAll() { if (tipCtx.fullText) { copyText(tipCtx.fullText, 'Commit message'); hideTipNow() } },
   async cRemote(el) {
     try {
       const { url } = await req('scm.remoteCommitUrl', { hash: el.dataset.hash })
@@ -3240,7 +3240,7 @@ setInterval(() => {
 const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
 ;(() => {
   const tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip)
-  let showTimer = null, hideTimer = null, cur = null, interactive = false, tipHovered = false, selecting = false, fullText = ''
+  let showTimer = null, hideTimer = null, cur = null, interactive = false, tipHovered = false, selecting = false, copiedInTip = false, fullText = ''
   let bodyEl = null, copyBtnEl = null
 
   const clearTimers = () => {
@@ -3256,11 +3256,19 @@ const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
     if (node !== bodyEl && !bodyEl.contains(node)) return ''
     return sel.toString()
   }
-  const hasTipSelection = () => getTipSelectedText().length > 0
+  const hasTipSelection = () => !copiedInTip && getTipSelectedText().length > 0
+  const clearTipSelection = () => {
+    if (!bodyEl) return
+    const sel = window.getSelection && window.getSelection()
+    if (!sel || sel.rangeCount === 0) return
+    const node = sel.getRangeAt(0).commonAncestorContainer
+    if (node === bodyEl || bodyEl.contains(node)) sel.removeAllRanges()
+  }
   const selectAllTip = () => {
     if (!interactive || !bodyEl || !tip.classList.contains('on')) return
     const sel = window.getSelection && window.getSelection()
     if (!sel) return
+    copiedInTip = false
     bodyEl.focus({ preventScroll: true })
     const range = document.createRange()
     range.selectNodeContents(bodyEl)
@@ -3275,7 +3283,9 @@ const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
   }
   const hide = () => {
     clearTimers()
-    cur = null; interactive = false; tipHovered = false; selecting = false; fullText = ''
+    clearTipSelection()
+    if (menuFromTip) closeMenu()
+    cur = null; interactive = false; tipHovered = false; selecting = false; copiedInTip = false; fullText = ''
     bodyEl = null; copyBtnEl = null
     tip.classList.remove('on', 'interactive')
     tip.textContent = ''
@@ -3346,6 +3356,7 @@ const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
       e.preventDefault()
       return
     }
+    copiedInTip = false
     selecting = true
     clearTimeout(hideTimer); hideTimer = null
   })
@@ -3360,6 +3371,7 @@ const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
       const sel = getTipSelectedText()
       if (sel) copyText(sel, 'Selection')
       else copyText(fullText, 'Commit message')
+      hide()
     }
   })
   tip.addEventListener('contextmenu', (e) => {
@@ -3431,6 +3443,13 @@ const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
     if (tip.contains(e.target)) return
     if (menuFromTip && e.target.closest && e.target.closest('#menu')) return
     hide()
+  }, true)
+  window.addEventListener('blur', () => {
+    hide()
+    closeMenu()
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hide()
   })
   document.addEventListener('scroll', (e) => {
     if (tip.contains(e.target)) return
@@ -3451,11 +3470,13 @@ const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
       const sel = getTipSelectedText()
       if (sel) {
         e.preventDefault()
+        copiedInTip = true
         copyText(sel, 'Selection')
       } else if (tipHovered || activeInTip) {
         const winSel = window.getSelection && window.getSelection()
         if (!winSel || winSel.isCollapsed) {
           e.preventDefault()
+          copiedInTip = true
           copyText(fullText, 'Commit message')
         }
       }
@@ -3464,6 +3485,7 @@ const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
   document.addEventListener('copy', (e) => {
     const sel = getTipSelectedText()
     if (!sel) return
+    copiedInTip = true
     if (e.clipboardData) { e.clipboardData.setData('text/plain', sel); e.preventDefault() }
     copyText(sel, 'Selection')
   })

@@ -2,6 +2,11 @@
 
 All notable changes are listed here.
 
+## [1.2.2] - 2026-12-15
+
+### Fixed
+- **Auto-dismiss Commit Message Popover After Copy or Clicking Outside Panel**: Clicking **Copy** / **Copy Selection** (button or context menu) now immediately closes the popover and clears selection; pressing `Cmd/Ctrl+C` unlocks auto-dismiss on mouseleave; clicking outside the sidebar iframe (`window.blur` / `visibilitychange`) or anywhere outside the popover (`mousedown` capture phase) immediately dismisses the popover and clears selection.
+
 ## [1.2.1] - 2026-12-15
 
 ### Added

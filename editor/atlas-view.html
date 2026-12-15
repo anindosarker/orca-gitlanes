@@ -2831,7 +2831,7 @@ orca.document.onDidChange((doc) => {
 /* Tooltips for controls, plus stay-open selectable/copyable popovers for commit messages (`data-tip-interactive="1"`). */
 ;(() => {
   const tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip)
-  let showTimer = null, hideTimer = null, cur = null, interactive = false, tipHovered = false, selecting = false, fullText = ''
+  let showTimer = null, hideTimer = null, cur = null, interactive = false, tipHovered = false, selecting = false, copiedInTip = false, fullText = ''
   let bodyEl = null, copyBtnEl = null, tipMenuOpen = false
 
   const clearTimers = () => {
@@ -2847,11 +2847,19 @@ orca.document.onDidChange((doc) => {
     if (node !== bodyEl && !bodyEl.contains(node)) return ''
     return sel.toString()
   }
-  const hasTipSelection = () => getTipSelectedText().length > 0
+  const hasTipSelection = () => !copiedInTip && getTipSelectedText().length > 0
+  const clearTipSelection = () => {
+    if (!bodyEl) return
+    const sel = window.getSelection && window.getSelection()
+    if (!sel || sel.rangeCount === 0) return
+    const node = sel.getRangeAt(0).commonAncestorContainer
+    if (node === bodyEl || bodyEl.contains(node)) sel.removeAllRanges()
+  }
   const selectAllTip = () => {
     if (!interactive || !bodyEl || !tip.classList.contains('on')) return
     const sel = window.getSelection && window.getSelection()
     if (!sel) return
+    copiedInTip = false
     bodyEl.focus({ preventScroll: true })
     const range = document.createRange()
     range.selectNodeContents(bodyEl)
@@ -2866,7 +2874,9 @@ orca.document.onDidChange((doc) => {
   }
   const hide = () => {
     clearTimers()
-    cur = null; interactive = false; tipHovered = false; selecting = false; tipMenuOpen = false; fullText = ''
+    clearTipSelection()
+    if (tipMenuOpen) closeMenu()
+    cur = null; interactive = false; tipHovered = false; selecting = false; copiedInTip = false; tipMenuOpen = false; fullText = ''
     bodyEl = null; copyBtnEl = null
     tip.classList.remove('on', 'interactive')
     tip.textContent = ''
@@ -2929,6 +2939,7 @@ orca.document.onDidChange((doc) => {
     if (!interactive) return
     const actBtn = e.target.closest && e.target.closest('[data-tip-act]')
     if (actBtn) { e.preventDefault(); return }
+    copiedInTip = false
     selecting = true
     clearTimeout(hideTimer); hideTimer = null
   })
@@ -2941,6 +2952,7 @@ orca.document.onDidChange((doc) => {
     else if (actBtn.dataset.tipAct === 'copy') {
       const sel = getTipSelectedText()
       copyViaWorker(sel || fullText, !!sel)
+      hide()
     }
   })
   tip.addEventListener('contextmenu', (e) => {
@@ -2963,9 +2975,9 @@ orca.document.onDidChange((doc) => {
       const b = ev.target.closest('[data-tcm]')
       if (!b) return
       closeMenu(); tipMenuOpen = false
-      if (b.dataset.tcm === 'copySel') copyViaWorker(sel, true)
+      if (b.dataset.tcm === 'copySel') { copyViaWorker(sel, true); hide() }
       else if (b.dataset.tcm === 'selectAll') selectAllTip()
-      else if (b.dataset.tcm === 'copyAll') copyViaWorker(fullText, false)
+      else if (b.dataset.tcm === 'copyAll') { copyViaWorker(fullText, false); hide() }
     })
   })
 
@@ -3019,6 +3031,13 @@ orca.document.onDidChange((doc) => {
     if (tipMenuOpen && e.target.closest && e.target.closest('#cmenu')) return
     tipMenuOpen = false
     hide()
+  }, true)
+  window.addEventListener('blur', () => {
+    hide()
+    closeMenu()
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hide()
   })
   document.addEventListener('contextmenu', (e) => {
     if (!tip.contains(e.target)) hide()
@@ -3042,11 +3061,13 @@ orca.document.onDidChange((doc) => {
       const sel = getTipSelectedText()
       if (sel) {
         e.preventDefault()
+        copiedInTip = true
         copyViaWorker(sel, true)
       } else if (tipHovered || activeInTip) {
         const winSel = window.getSelection && window.getSelection()
         if (!winSel || winSel.isCollapsed) {
           e.preventDefault()
+          copiedInTip = true
           copyViaWorker(fullText, false)
         }
       }
@@ -3055,6 +3076,7 @@ orca.document.onDidChange((doc) => {
   document.addEventListener('copy', (e) => {
     const sel = getTipSelectedText()
     if (!sel) return
+    copiedInTip = true
     if (e.clipboardData) { e.clipboardData.setData('text/plain', sel); e.preventDefault() }
     copyViaWorker(sel, true)
   })
