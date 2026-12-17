@@ -823,7 +823,8 @@ function activeRepoEntry() {
   return reposOn().find((r) => r.path === state.repoActive) || null
 }
 function activeRepoId() {
-  if (!state.ws) return undefined
+  // `null`, never `undefined`, with no workspace: Orca rejects a request that holds `undefined`.
+  if (!state.ws) return null
   const e = activeRepoEntry()
   return e ? e.id : state.ws.workspaceId
 }
@@ -1165,16 +1166,26 @@ function renderWsRepos() {
   const show = list.length > 1
   host.classList.toggle('hidden', !show)
   if (!show) { setHTML(host, ''); return }
-  const tools = `<button class="ibtn ${state.reposLoading ? 'spin' : ''}" title="${esc(L('Rescan repositories'))}" data-act="rescanRepos">${icon('refresh')}</button>`
+  const onCount = reposOn().length
+  const hidden = list.length - onCount
+  if (!hidden) state.repoShowHidden = false
+  const tools = (hidden ? `<button class="ibtn txtbtn wsr-hidden ${state.repoShowHidden ? 'on' : ''}" aria-pressed="${state.repoShowHidden}" data-act="showHiddenRepos">${esc(L('Show hidden'))} (${hidden})</button>` : '') +
+    `<button class="ibtn ${state.reposLoading ? 'spin' : ''}" title="${esc(L('Rescan repositories'))}" data-act="rescanRepos">${icon('refresh')}</button>`
   let h = secHeader('wsrepos', L('Workspace Repositories'), tools)
   if (!state.collapsed.wsrepos) {
     for (const r of list) {
-      const active = r.path === state.repoActive
-      const changes = typeof r.changes === 'number' && r.changes > 0
+      const off = repoIsOff(r.path)
+      // A repo that is off leaves the list; "Show hidden" lists it dimmed, with no branch or count, to tick it on again.
+      if (off && !state.repoShowHidden) continue
+      const active = !off && r.path === state.repoActive
+      const last = !off && onCount <= 1
+      const checkTip = last ? L('The last repository that is on') : off ? L('Show this repository') : L('Hide this repository')
+      const changes = !off && typeof r.changes === 'number' && r.changes > 0
         ? `<span class="pill" title="${esc(r.changes + ' ' + L('uncommitted changes'))}">${r.changes}</span>` : ''
-      h += `<div class="row wsr ${active ? 'cur' : ''}" data-act="pickRepo" data-path="${esc(r.path)}" title="${esc(L('Make this the active repository'))}">` +
-        `<span class="ficon">${icon('repo')}</span><span class="wsr-name">${esc(r.name)}</span><span class="wsr-path">${esc(r.path || '/')}</span>` +
-        (r.branch ? `<span class="wsr-branch">${icon('branch')}<span>${esc(r.branch)}</span></span>` : '') + changes + '</div>'
+      h += `<div class="row wsr ${active ? 'cur' : ''} ${off ? 'off' : ''}" ${off ? '' : `data-act="pickRepo" title="${esc(L('Make this the active repository'))}"`} data-path="${esc(r.path)}">` +
+        `<input type="checkbox" class="wsr-check" data-act="toggleRepo" data-path="${esc(r.path)}" title="${esc(checkTip)}" aria-label="${esc(checkTip)}"${off ? '' : ' checked'}${last ? ' disabled' : ''} />` +
+        `<span class="wsr-name">${esc(r.name)}</span><span class="wsr-path">${esc(r.path || '/')}</span>` +
+        (!off && r.branch ? `<span class="wsr-branch">${icon('branch')}<span>${esc(r.branch)}</span></span>` : '') + changes + '</div>'
     }
     if (state.reposTruncated) h += `<div class="quiet wsr-more">${esc(L('More than 50 repositories: not all are listed.'))}</div>`
   }
@@ -2480,6 +2491,27 @@ const actions = {
     refresh()
   },
   rescanRepos() { void loadRepos({ rescan: true }).then(afterRepos); render() },
+  showHiddenRepos() { state.repoShowHidden = !state.repoShowHidden; render() },
+  // The checkbox of a row turns a repo on or off. An off repo is named in `skip`, so the worker runs no git in it;
+  // turning off the active repo makes the first repo that is on active; the last repo that is on stays on.
+  toggleRepo(el) {
+    const path = el.dataset.path
+    const host = $('wsrepos')
+    const before = activeRepoId()
+    if (repoIsOff(path)) state.repoOff = state.repoOff.filter((p) => p !== path)
+    else if (reposOn().length > 1) {
+      state.repoOff = [...state.repoOff, path]
+      if (path === state.repoActive) state.repoActive = reposOn()[0].path
+    }
+    // The click has already flipped the box; drawing anew puts it back in line with the choice.
+    host._h = null
+    saveRepoChoice()
+    const moved = before !== activeRepoId()
+    if (moved) dropRepoData()
+    render()
+    void loadRepos({ force: true }).then(afterRepos)
+    if (moved) refresh()
+  },
   toggle(el) {
     const k = el.dataset.key
     state.collapsed[k] = !state.collapsed[k]
