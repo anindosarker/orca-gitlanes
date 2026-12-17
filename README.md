@@ -23,9 +23,10 @@ This is a fork of [apple-ouyang/orca-git-atlas](https://github.com/apple-ouyang/
 
 - Git Atlas scans the workspace folder: the folder itself when it is a Git repository, then every folder with a `.git` entry (a folder, or a file for a linked worktree or a submodule) up to 5 levels down, also inside a repository it found.
 - The scan skips hidden folders (a name that starts with `.`), symlinked folders and `node_modules`, and lists at most 50 repositories.
-- The repository name in the Repositories row is a select of every repository the scan found: the workspace folder first, shown as `/`, then each nested repository with its name and its relative path. The one you pick is the active repository, and Source Control, Commits, the graph, search, stashes and worktrees work on it.
-- A workspace with one repository shows the plain repository name, as before.
-- A commit graph, diff or blame tab keeps the repository it was opened for, and the title of a commit graph tab holds that repository's name.
+- The repository name in the Repositories row is a select of every repository the scan found: the workspace folder first, shown as `/`, then each nested repository with its name and its relative path. Open it with a click or from the keyboard (focus it, then an arrow key or `Enter`; arrows move, `Enter` picks, `Escape` closes). The one you pick is the active repository, and Source Control, Commits, the graph, search, stashes and worktrees work on it.
+- The full-width Commit Graph tab has the same select in its header, `Commit Graph · <repository>`. The two stay in sync: a pick in either one makes that repository active, and the sidebar and every open Commit Graph tab then show it. Git Atlas keeps the active repository of each workspace across restarts of Orca.
+- A workspace with one repository shows the plain repository name, as before, with no select.
+- A diff, blame or file history tab keeps the repository it was opened for. The title of a Commit Graph tab keeps the name of the repository it was opened for, while its header shows the active one.
 
 ## Install
 
@@ -41,7 +42,7 @@ Requires Orca `>= 1.4.248` and `git` on your `PATH` (optional `gh` CLI for GitHu
 
 - `workspace:read` — read open repositories, worktrees, and branches.
 - `workspace:write` — switch worktrees and open diff/blame/graph views in editor tabs.
-- `storage:own` — remember panel height, view mode, and diff layout.
+- `storage:own` — remember panel height, view mode, diff layout, and the active repository of each workspace.
 - `settings:own` — read the `uiLanguage` setting.
 
 ## Verification
