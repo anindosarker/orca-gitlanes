@@ -67,6 +67,31 @@ function logGit(args: string[], code: number, stderr: string): void {
   if (gitOutput.length > GIT_OUTPUT_MAX) gitOutput.shift()
 }
 
+// The folders of the workspaces Orca lists (as given and resolved through links): the user opened them, so git runs
+// there with the repo's own config. Every other folder (a nested repo, a linked worktree, a folder a scan probes) is
+// a checkout the user never opened, and `core.fsmonitor` there could name a command: git runs with it off.
+const workspaceFolders = new Set<string>()
+function trustWorkspaceFolders(paths: readonly string[]): void {
+  workspaceFolders.clear()
+  for (const p of paths) {
+    workspaceFolders.add(resolve(p))
+    try {
+      workspaceFolders.add(realpathSync(p))
+    } catch {
+      // A folder that is gone has only its given path.
+    }
+  }
+}
+function fsmonitorOff(cwd: string): boolean {
+  return !workspaceFolders.has(resolve(cwd))
+}
+/** The same switch for a tool that runs git itself in a repo folder (gh, claude): through the environment. */
+function fsmonitorOffEnv(cwd: string): Record<string, string> {
+  if (!fsmonitorOff(cwd)) return {}
+  const n = Number(process.env.GIT_CONFIG_COUNT) || 0
+  return { GIT_CONFIG_COUNT: String(n + 1), [`GIT_CONFIG_KEY_${n}`]: 'core.fsmonitor', [`GIT_CONFIG_VALUE_${n}`]: 'false' }
+}
+
 function git(
   cwd: string,
   args: string[],
@@ -77,7 +102,7 @@ function git(
   return new Promise((resolve, reject) => {
     const child = execFile(
       'git',
-      args,
+      fsmonitorOff(cwd) ? ['-c', 'core.fsmonitor=false', ...args] : args,
       {
         cwd,
         timeout: GIT_TIMEOUT_MS,
@@ -201,7 +226,7 @@ function runWithInput(
   cmd: string, args: string[], input: string, cwd: string, timeoutMs: number, env: Record<string, string> = {}
 ): Promise<string> {
   return new Promise((done, fail) => {
-    const child = execFile(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...env } }, (error, stdout, stderr) => {
+    const child = execFile(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...fsmonitorOffEnv(cwd), ...env } }, (error, stdout, stderr) => {
       if (!error) return done(stdout)
       const detail = (stderr || stdout || error.message).trim().slice(0, 400)
       fail(new Error(`${basename(cmd)} failed: ${detail}`))
@@ -300,6 +325,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Graph tab. Kept in `orca.storage` under `active:<workspaceId>`, so it outlives a restart of the worker or of Orca.
   const activeRepo = new Map<string, string>()
 
+  /** The workspaces Orca lists; their folders are the ones git runs in with the repo's own config. */
+  async function listWorkspaces() {
+    const listed = await orca.host.call('workspace.list')
+    trustWorkspaceFolders(listed.workspaces.map((w) => w.path))
+    return listed
+  }
+
   /**
    * The repos of a workspace folder. With `since`, only a scan that started at or after that time is used (a running
    * one is joined only then); without it, the last scan inside `SCAN_TTL_MS`.
@@ -337,7 +369,7 @@ export default function activate(orca: OrcaWorkerApi): void {
    * list (absolute, `..`, an empty or hidden segment, `node_modules`) is refused before any scan or git.
    */
   async function repoOf(id: string): Promise<{ workspaceId: string; rel: string; cwd: string }> {
-    const { workspaces } = await orca.host.call('workspace.list')
+    const { workspaces } = await listWorkspaces()
     const parsed = parseRepoId(id, workspaces.map((w) => w.id))
     const ws = parsed && workspaces.find((w) => w.id === parsed.workspaceId)
     if (!parsed || !ws) throw coded('invalid_params', 'Unknown workspace.')
@@ -438,7 +470,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('scm.context', async () => {
     const context = await orca.host.call('workspace.readContext')
     if (!context?.workspaceId) return null
-    const { workspaces } = await orca.host.call('workspace.list')
+    const { workspaces } = await listWorkspaces()
     const found = workspaces.find((w) => w.id === context.workspaceId)
     if (!found) return null
     const probe = await git(found.path, ['rev-parse', '--is-inside-work-tree'], [0, 128])
@@ -522,7 +554,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('scm.repos', async ({ workspaceId, skip, active, rescan, summary }) => {
     const asked = Date.now()
-    const { workspaces } = await orca.host.call('workspace.list')
+    const { workspaces } = await listWorkspaces()
     // Only a workspace's own id: a nested id names one repo, not the folder to scan.
     const ws = workspaces.find((w) => w.id === workspaceId)
     if (!ws) throw coded('invalid_params', 'Unknown workspace.')
@@ -541,7 +573,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   /** The stored active repo of the workspace a repo id belongs to, with the repos of its last scan (no git run). */
   async function activeReply(workspaceId: string, path?: string): Promise<ActiveRepoReply> {
-    const { workspaces } = await orca.host.call('workspace.list')
+    const { workspaces } = await listWorkspaces()
     const parsed = parseRepoId(workspaceId, workspaces.map((w) => w.id))
     const ws = parsed && workspaces.find((w) => w.id === parsed.workspaceId)
     if (!parsed || !ws) throw coded('invalid_params', 'Unknown workspace.')
@@ -560,7 +592,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('scm.activeRepo', async ({ workspaceId }) => activeReply(workspaceId))
 
   orca.panels.handle('scm.setActiveRepo', async ({ workspaceId }) => {
-    const { workspaces } = await orca.host.call('workspace.list')
+    const { workspaces } = await listWorkspaces()
     const parsed = parseRepoId(workspaceId, workspaces.map((w) => w.id))
     if (!parsed) throw coded('invalid_params', 'Unknown workspace.')
     if (parsed.path && !isRepoPathShape(parsed.path)) throw coded('invalid_params', 'Unknown repository.')
@@ -1745,7 +1777,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('scm.worktrees', async ({ workspaceId }) => {
     const cwd = await folder(workspaceId)
     const listed = parseWorktreeList((await git(cwd, ['worktree', 'list', '--porcelain'])).stdout)
-    const { workspaces } = await orca.host.call('workspace.list')
+    const { workspaces } = await listWorkspaces()
     const open = new Map(workspaces.map((w) => [realPath(w.path), w.id]))
     const mine = realPath(cwd)
     // Capped: each worktree costs one `git status`, and a panel polled every few seconds must stay cheap.
@@ -1823,7 +1855,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('scm.worktreeOpen', async ({ target }) => {
-    const { workspaces } = await orca.host.call('workspace.list')
+    const { workspaces } = await listWorkspaces()
     // Only a workspace Orca itself lists can be opened; the panel cannot name an arbitrary id.
     if (!workspaces.some((w) => w.id === target)) throw coded('invalid_params', 'That worktree is not open in Orca.')
     await orca.host.call('workspace.open', { workspaceId: target })

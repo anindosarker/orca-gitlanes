@@ -1,6 +1,6 @@
 // Runs the worker against a real throwaway Git repository, answering workspace.list with its path.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -481,6 +481,75 @@ test('the active repo falls back when the stored one is gone, and in a folder th
     assert.equal((await worker.request('scm.setActiveRepo', { workspaceId: 'w1::b' })).id, 'w1::b')
     await worker.deactivate()
   } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+// `core.fsmonitor` can name a command. A nested repo is a checkout the user never opened in Orca, so git there runs
+// with it off; the workspace folder keeps its own config.
+function fsmonitorHook(repo: string, marker: string): void {
+  const hook = join(repo, '..', `${repo.split(/[\\/]/).pop()}-fsmonitor.sh`)
+  writeFileSync(hook, `#!/bin/sh\ntouch '${marker}'\nexit 1\n`, { mode: 0o755 })
+  sh(repo, 'config', 'core.fsmonitor', hook)
+}
+
+test('a nested repo whose core.fsmonitor names a command: the command never runs', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-fsmonitor-'))
+  try {
+    const ws = join(base, 'ws')
+    const sub = join(ws, 'sub')
+    nestedRepo(ws, 'main')
+    nestedRepo(sub, 'trunk')
+    writeFileSync(join(sub, 'f.txt'), 'changed\n')
+    const marker = join(base, 'ran')
+    fsmonitorHook(sub, marker)
+    // The hook works: git with the repo's own config runs it.
+    sh(sub, 'status')
+    assert.ok(existsSync(marker))
+    rmSync(marker)
+
+    const worker = await mountWorker(main, { host: activeHost(ws) })
+    assert.equal((await worker.request('scm.setActiveRepo', { workspaceId: 'w1::sub' })).id, 'w1::sub')
+    const status = await worker.request('scm.status', { workspaceId: 'w1::sub' })
+    assert.deepEqual([status.branch, status.changes.map((e) => e.path)], ['trunk', ['f.txt']])
+    const history = await worker.request('scm.history', { workspaceId: 'w1::sub', limit: 10 })
+    assert.equal(history.items.length, 1)
+    assert.equal(existsSync(marker), false)
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('the workspace folder keeps its own config: its git commands carry no core.fsmonitor flag', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-fsmonitor-'))
+  const path = process.env.PATH
+  try {
+    const ws = join(base, 'ws')
+    nestedRepo(ws, 'main')
+    nestedRepo(join(ws, 'sub'), 'trunk')
+    // A `git` first on PATH that logs its folder and arguments, then runs the real git.
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    const bin = join(base, 'bin')
+    const log = join(base, 'git.log')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nprintf '%s|%s\\n' "$PWD" "$*" >> '${log}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 })
+
+    const worker = await mountWorker(main, { host: activeHost(ws) })
+    process.env.PATH = `${bin}:${path}`
+    await worker.request('scm.status', { workspaceId: 'w1' })
+    await worker.request('scm.status', { workspaceId: 'w1::sub' })
+    process.env.PATH = path
+    const lines = readFileSync(log, 'utf8').trim().split('\n').map((l) => l.split('|') as [string, string])
+    const inRoot = lines.filter(([cwd]) => realpathSync(cwd) === realpathSync(ws))
+    const inSub = lines.filter(([cwd]) => realpathSync(cwd) === realpathSync(join(ws, 'sub')))
+    assert.ok(inRoot.some(([, args]) => args.startsWith('status ')), JSON.stringify(inRoot))
+    assert.ok(inRoot.every(([, args]) => !args.includes('core.fsmonitor')), JSON.stringify(inRoot))
+    assert.ok(inSub.some(([, args]) => args.startsWith('-c core.fsmonitor=false status ')), JSON.stringify(inSub))
+    assert.ok(inSub.every(([, args]) => args.startsWith('-c core.fsmonitor=false ')), JSON.stringify(inSub))
+    await worker.deactivate()
+  } finally {
+    process.env.PATH = path
     rmSync(base, { recursive: true, force: true })
   }
 })
