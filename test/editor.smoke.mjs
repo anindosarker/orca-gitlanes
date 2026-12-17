@@ -569,6 +569,173 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(t.d.querySelector('.gi-diff table.diff') !== null, 'selecting a commit auto-loads its first changed file diff beside the graph')
 }
 
+// ---- Repo Atlas: the Commit Graph list keeps its place (D8) and loads the next commits near its end (D9) ----
+{
+  // jsdom has no layout: each .g-row is 28 px high at 28 px times its index, and the pane takes `view` for its height.
+  function layout(w, view) {
+    const rowIndex = (el) => [...el.parentNode.children].filter((c) => c.classList.contains('g-row')).indexOf(el)
+    Object.defineProperty(w.HTMLElement.prototype, 'offsetHeight', { configurable: true, get() { return this.classList.contains('g-row') ? 28 : 0 } })
+    Object.defineProperty(w.HTMLElement.prototype, 'offsetTop', { configurable: true, get() { return this.classList.contains('g-row') ? 28 * rowIndex(this) : 0 } })
+    Object.defineProperty(w.Element.prototype, 'clientHeight', { configurable: true, get() { return this.classList.contains('graph-pane') ? view.clientHeight : 0 } })
+    Object.defineProperty(w.Element.prototype, 'scrollHeight', { configurable: true, get() { return this.classList.contains('graph-pane') ? 28 * this.querySelectorAll('.g-row').length : 0 } })
+  }
+  const hex = (i, c) => i.toString(16).padStart(40, c)
+  const commitsOf = (n, c = '0') => Array.from({ length: n }, (_, i) => ({ hash: hex(i, c), short: hex(i, c).slice(-7), author: 'Ada', date: '1 hour ago', refs: [], parents: [], subject: 'Commit ' + i }))
+  const REPOS = [{ id: 'w1', path: '', name: 'demo', isRoot: true }, { id: 'w1::lib', path: 'lib', name: 'lib', isRoot: false }]
+  /** A graph tab over a history of `size` commits; `hold()` keeps the next reply of a list request open until `release()`. */
+  function scrollTab({ size = 300, clientHeight = 600, lang } = {}) {
+    const view = { clientHeight }
+    const tab = { history: commitsOf(size), gate: null }
+    const answer = (fn) => (i) => {
+      const r = fn(i)
+      if (!tab.gate) return r
+      return new Promise((res) => { tab.gate.push(() => res(r)) })
+    }
+    const t = mount({
+      files: [{ path: 'src/a.ts', status: 'M', added: 2, removed: 1 }], lang,
+      extra: {
+        'scm.activeRepo': () => ({ workspaceId: 'w1', active: '', id: 'w1', repos: REPOS, truncated: false }),
+        'scm.setActiveRepo': (i) => ({ workspaceId: 'w1', active: 'lib', id: i.workspaceId, repos: REPOS, truncated: false }),
+        'scm.log': answer((i) => { const commits = tab.history.slice(0, i.limit); return { commits, graph: commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 })) } }),
+        'scm.searchCommits': answer((i) => ({ items: tab.history.slice(0, i.limit), hasMore: tab.history.length > i.limit })),
+        'scm.branches': () => ({ branches: [{ name: 'main' }, { name: 'dev' }] }),
+        'scm.refs': () => ({ remoteBranches: [], tags: [] })
+      }
+    })
+    layout(t.w, view)
+    const pane = () => t.d.querySelector('.graph-pane')
+    const lists = () => t.calls.filter(([n]) => n === 'scm.log' || n === 'scm.searchCommits')
+    const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
+    return Object.assign(t, {
+      tab, view, pane, lists, settle,
+      rows: () => t.d.querySelectorAll('.g-row').length,
+      openGraph: async () => { await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })); await settle() },
+      scrollTo: async (top) => { pane().scrollTop = top; pane().dispatchEvent(new t.w.Event('scroll')); await settle() },
+      hold: () => { tab.gate = [] },
+      release: async () => { const g = tab.gate || []; tab.gate = null; g.forEach((f) => f()); await settle() },
+      more: async () => { await t.click('[data-act="graphMore"]'); await settle() }
+    })
+  }
+
+  // Load more commits keeps the place.
+  let t = scrollTab({ size: 600 })
+  await t.openGraph()
+  check(t.rows() === 120 && t.lists().length === 1 && t.lists()[0][1].limit === 120, 'a new graph tab loads 120 commits: ' + t.rows())
+  t.pane().scrollTop = 280
+  let n = t.lists().length
+  await t.more()
+  check(t.lists().length === n + 1 && t.lists().at(-1)[1].limit === 240, 'a click on Load more commits asks scm.log with limit 240')
+  check(t.rows() === 240 && t.pane().scrollTop === 280, 'after Load more commits the list has 240 rows and stays at scrollTop 280: ' + t.pane().scrollTop)
+  // One new commit above the row at the top of the view: the row stays at its place in the view.
+  t.tab.history = [{ ...commitsOf(1, 'e')[0], subject: 'New' }, ...t.tab.history]
+  t.pane().scrollTop = 280
+  await t.more()
+  check(t.pane().scrollTop === 308, 'with one new commit above the top row the list moves to scrollTop 308: ' + t.pane().scrollTop)
+  // The row at the top of the view is gone (a rewritten history): the old scrollTop stays.
+  t.tab.history = commitsOf(600, 'd')
+  t.pane().scrollTop = 280
+  await t.more()
+  check(t.pane().scrollTop === 280 && t.d.querySelector('.g-row').dataset.hash === hex(0, 'd'), 'with the top row gone the list keeps scrollTop 280: ' + t.pane().scrollTop)
+  // A click on a commit row keeps the place after its details have loaded.
+  t.pane().scrollTop = 280
+  await t.click('.g-row', 12)
+  await t.settle()
+  check(t.d.querySelector('.g-row.sel')?.dataset.hash === hex(12, 'd') && t.d.querySelector('.gi-diff table.diff') && t.pane().scrollTop === 280, 'a click on a commit row leaves the list at scrollTop 280 after the details load: ' + t.pane().scrollTop)
+  t.w.close()
+
+  // A load that shows another list starts at the top with 120 commits; Load more commits after it keeps the place again.
+  const toTop = [
+    ['Refresh', (x) => x.click('[data-act="graphRefresh"]')],
+    ['Current branch', (x) => x.click('[data-act="graphScope"][data-all="0"]')],
+    ['Enter in the search field', async (x) => {
+      const q = x.d.getElementById('graphQuery'); q.value = 'Commit'; q.dispatchEvent(new x.w.Event('input', { bubbles: true }))
+      q.dispatchEvent(new x.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    }],
+    ['a change of the refs filter', async (x) => {
+      await x.click('[data-act="graphRefToggle"]'); await x.settle()
+      const box = x.d.querySelector('[data-graph-ref="dev"]'); if (!box) { errors.push('missing refs checkbox'); return }
+      box.checked = true; box.dispatchEvent(new x.w.Event('change', { bubbles: true }))
+    }],
+    ['a pick of another repo', async (x) => { await x.click('#graphRepoPick'); await x.click('.graph-repo-opt', 1) }]
+  ]
+  for (const [name, act] of toTop) {
+    t = scrollTab()
+    await t.openGraph()
+    await t.more()
+    t.pane().scrollTop = 280
+    n = t.lists().length
+    await act(t)
+    await t.settle()
+    const last = t.lists().at(-1)
+    check(t.lists().length > n && last[1].limit === 120 && t.pane().scrollTop === 0, `${name} asks ${last[0]} with limit 120 and puts the list at scrollTop 0: limit ${last[1].limit}, scrollTop ${t.pane().scrollTop}`)
+    if (name === 'a pick of another repo') check(last[1].workspaceId === 'w1::lib', 'the pick of another repo reads the graph of lib')
+    t.pane().scrollTop = 280
+    n = t.lists().length
+    await t.more()
+    check(t.lists().length === n + 1 && t.lists().at(-1)[1].limit === 240 && t.pane().scrollTop === 280, `after ${name} a click on Load more commits keeps the place again: ` + t.pane().scrollTop)
+    t.w.close()
+  }
+
+  // The next commits load on a scroll near the end of the list.
+  t = scrollTab()
+  await t.openGraph()
+  n = t.lists().length
+  await t.scrollTo(1000)
+  check(t.lists().length === n, 'a scroll to scrollTop 1000 of 3360 with a view of 600 asks nothing')
+  t.hold()
+  await t.scrollTo(2200)
+  check(t.lists().length === n + 1 && t.lists().at(-1)[0] === 'scm.log' && t.lists().at(-1)[1].limit === 240, 'a scroll to scrollTop 2200 asks scm.log one time with limit 240')
+  await t.scrollTo(2700)
+  const lastRow = t.pane().lastElementChild
+  check(t.lists().length === n + 1, 'a second scroll near the end while the load runs asks nothing')
+  check(t.d.querySelectorAll('.g-loading').length === 1 && lastRow?.classList.contains('g-loading') && lastRow.textContent === 'Loading commits…', 'while the load runs the list ends with one Loading commits… row')
+  check(!t.d.querySelector('[data-act="graphMore"]'), 'while the load runs the page has no Load more commits button')
+  t.pane().scrollTop = 2200
+  await t.release()
+  check(t.rows() === 240 && !t.d.querySelector('.g-loading') && t.d.querySelector('[data-act="graphMore"]') && t.pane().scrollTop === 2200, 'after the reply the list has 240 rows, the button is back and the list stays at scrollTop 2200: ' + t.pane().scrollTop)
+  n = t.lists().length
+  await t.more()
+  check(t.lists().length === n + 1 && t.lists().at(-1)[1].limit === 360 && t.rows() === 300, 'a click on Load more commits still loads the next 120 commits')
+  check(!t.d.querySelector('[data-act="graphMore"]'), 'a reply with fewer commits than the limit leaves no Load more commits button')
+  n = t.lists().length
+  await t.scrollTo(28 * 300 - 600)
+  check(t.lists().length === n, 'with no more commits a scroll to the end asks nothing')
+  t.w.close()
+
+  // Chinese.
+  t = scrollTab({ lang: 'zh-CN' })
+  await t.openGraph()
+  t.hold()
+  await t.scrollTo(2200)
+  check(t.d.querySelector('.g-loading')?.textContent === '正在加载提交…', 'with uiLanguage zh-CN the loading row reads 正在加载提交…: ' + t.d.querySelector('.g-loading')?.textContent)
+  await t.release()
+  t.w.close()
+
+  // A list of search results loads its next commits on a scroll too.
+  t = scrollTab()
+  await t.openGraph()
+  const q = t.d.getElementById('graphQuery'); q.value = 'Commit'; q.dispatchEvent(new t.w.Event('input', { bubbles: true }))
+  q.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  await t.settle()
+  n = t.lists().length
+  await t.scrollTo(2200)
+  check(t.lists().length === n + 1 && t.lists().at(-1)[0] === 'scm.searchCommits' && t.lists().at(-1)[1].limit === 240, 'a scroll near the end of search results asks scm.searchCommits with limit 240')
+  t.w.close()
+
+  // A view higher than the list: the list grows with no scroll event.
+  t = scrollTab({ clientHeight: 4000 })
+  await t.openGraph()
+  const limits = t.lists().map(([, i]) => i.limit)
+  check(limits[0] === 120 && limits[1] === 240 && limits.filter((l) => l === 240).length === 1, 'a view higher than its list loads the next commits with no scroll event: ' + limits.join(','))
+  t.w.close()
+
+  // A hidden pane (no height) never loads by itself.
+  t = scrollTab({ clientHeight: 0 })
+  await t.openGraph()
+  check(t.lists().length === 1, 'a pane with no height loads nothing by itself')
+  t.w.close()
+}
+
 // ---- Repo Atlas: the commit details pane of the Commit Graph closes with its button and with Escape ----
 {
   const H2 = 'b'.repeat(40)
