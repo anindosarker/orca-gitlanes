@@ -645,14 +645,15 @@ test('the command openGraph writes a stub with no branch mode, so an open tab ke
     stub = stubAt(file)
     assert.deepEqual([stub.workspaceId, stub.kind, 'all' in stub], ['w1', 'graph', false])
 
-    // The panel button keeps sending its own mode: all: true, false and none write true, false and true.
-    const modes: boolean[] = []
+    // scm.graphOpen writes the mode it gets: all: true and false write true and false, none writes no all field (D13).
+    const modes: (boolean | 'none')[] = []
     for (const all of [true, false, undefined]) {
       await worker.request('scm.graphOpen', all === undefined ? { workspaceId: 'w1' } : { workspaceId: 'w1', all })
       assert.equal(opened().path, file)
-      modes.push(stubAt(file).all)
+      const written = stubAt(file)
+      modes.push('all' in written ? written.all : 'none')
     }
-    assert.deepEqual(modes, [true, false, true])
+    assert.deepEqual(modes, [true, false, 'none'])
     await worker.deactivate()
   } finally {
     rmSync(base, { recursive: true, force: true })
@@ -733,9 +734,36 @@ test('scm.log pages past its cap of 500: skip 500 and limit 120 give commits 501
 
     // The commit search pages past its cap of 200 the same way.
     const hits = sh(dir, 'log', '--all', '--regexp-ignore-case', '--fixed-strings', '--grep=commit', '--format=%H').trim().split('\n')
-    const found = await worker.request('scm.searchCommits', { workspaceId: 'w1', query: 'commit', limit: 120, skip: 500 } as { workspaceId: string; query: string; limit: number })
+    const found = await worker.request('scm.searchCommits', { workspaceId: 'w1', query: 'commit', limit: 120, skip: 500 })
     assert.deepEqual(found.items.map((c) => c.hash), hits.slice(500, 620))
     assert.equal(found.hasMore, true)
+    await worker.deactivate()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('scm.log gives the kind of each label: a local branch with a slash is local, a tag is tag', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'scm-kinds-'))
+  try {
+    nestedRepo(dir, 'main')
+    sh(dir, 'branch', 'feature/x')
+    sh(dir, 'tag', 'v1')
+    writeFileSync(join(dir, 'f.txt'), 'two\n')
+    sh(dir, 'commit', '-q', '-am', 'second')
+    const worker = await mountWorker(main, { host: activeHost(dir) })
+
+    const { commits } = await worker.request('scm.log', { workspaceId: 'w1', limit: 30, skip: 0, all: true })
+    assert.equal(commits.length, 2)
+    for (const c of commits) assert.equal(c.refKinds?.length, c.refs.length)
+    const kindOf = (text: string) => {
+      const c = commits.find((x) => x.refs.includes(text))!
+      return c.refKinds![c.refs.indexOf(text)]
+    }
+    assert.deepEqual(commits[0].refs, ['HEAD -> main'])
+    assert.equal(kindOf('HEAD -> main'), 'head')
+    assert.equal(kindOf('feature/x'), 'local')
+    assert.equal(kindOf('tag: v1'), 'tag')
     await worker.deactivate()
   } finally {
     rmSync(dir, { recursive: true, force: true })

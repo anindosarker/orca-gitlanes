@@ -1205,6 +1205,15 @@ check(called('scm.commit', (i) => i.message === 'hello'), 'commit request')
   check(called('scm.fileBlameOpen', (i) => i.path === 'src/a.ts' && i.tab === 'blame'), 'clicking Blame opens the File Blame editor tab')
   await click('[data-act="openFullGraph"]'); await tick()
   check(called('scm.graphOpen'), 'Graph header opens the full-width Commit Graph tab')
+  // The button sends no branch mode, in the Auto mode of the Graph section and in its All mode (D13).
+  for (const mode of ['Auto', 'All']) {
+    if (d.querySelector('[data-act="graphMode"]')?.textContent !== mode) await click('[data-act="graphMode"]')
+    const n = calls.length
+    await click('[data-act="openFullGraph"]'); await tick()
+    const sent = calls.slice(n).filter(([name]) => name === 'scm.graphOpen')
+    check(d.querySelector('[data-act="graphMode"]')?.textContent === mode && sent.length === 1 && !('all' in sent[0][1]),
+      `Full graph sends scm.graphOpen with no all field in the ${mode} mode (got ${JSON.stringify(sent)})`)
+  }
 
   // Long filenames must truncate with ellipsis so hover action buttons (+ Stage / Discard) never get pushed off-screen.
   const styleText = d.querySelector('style')?.textContent || ''

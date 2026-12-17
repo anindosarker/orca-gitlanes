@@ -2722,7 +2722,8 @@ const actions = {
     }
     apply()
   },
-  openFullGraph() { run(() => req('scm.graphOpen', { all: state.graphAll })) },
+  // No branch mode: a new tab shows all branches, and an open tab keeps the mode set in it. `graphAll` is the sidebar's own.
+  openFullGraph() { run(() => req('scm.graphOpen')) },
   openFileBlame(el) {
     const path = el.dataset.path, rev = el.dataset.hash || 'HEAD', tab = el.dataset.tab || 'blame'
     run(() => req('scm.fileBlameOpen', { path, rev, tab }))
