@@ -15,6 +15,8 @@ All notable changes are listed here.
 
 ### Fixed
 - **Commit Graph Keeps Its Place**: `Load more commits` no longer puts the list of the full-width Commit Graph tab back at its top: the commit at the top of the view stays where it is. Refresh, a branch mode, a search, the refs filter and a switch of repository still start at the top.
+- **Open Commit Graph Keeps the Branch Mode**: the command `Repo Atlas: Open Commit Graph` no longer switches an open Commit Graph tab back to All branches: it shows the tab with its All branches or Current branch choice, its list and its selected commit. With no tab open, the command opens one with All branches, as before.
+- **Commit Graph in a Folder With No Repository**: the command `Repo Atlas: Open Commit Graph` opens the Commit Graph tab in a workspace folder with no Git repository, where it failed before, and the tab says `No Git repository in this folder.` When a repository is made there, the tab shows its graph once it comes back into view.
 - **No Command From a Nested Repository's Config**: every git command Repo Atlas runs in a nested repository (and the `gh` and `claude` tools it starts there) has `core.fsmonitor` off, so a cloned or unpacked repository cannot make Repo Atlas run the command its config names. The workspace folder you opened in Orca keeps its own config.
 
 ## [1.2.2] - 2026-12-15

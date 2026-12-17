@@ -1229,5 +1229,106 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   }
 }
 
+// ---- Repo Atlas: the command Open Commit Graph keeps the branch mode of an open graph tab (D10) ----
+{
+  const H2 = 'b'.repeat(40)
+  const commits = [
+    { hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', refs: [], parents: [H2], subject: 'Fix price' },
+    { hash: H2, short: 'bbbbbbb', author: 'Bob', date: '2 hours ago', refs: [], parents: [], subject: 'Add cart' }
+  ]
+  const modeTab = () => mount({
+    files: [{ path: 'src/a.ts', status: 'M', added: 2, removed: 1 }],
+    extra: {
+      'scm.activeRepo': () => ({ workspaceId: 'w1', active: '', id: 'w1', repos: [{ id: 'w1', path: '', name: 'demo', isRoot: true }], truncated: false }),
+      'scm.log': () => ({ commits, graph: commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 })) }),
+      'scm.commitInfo': (i) => { const c = commits.find((x) => x.hash === i.hash); return { ...c, email: 'a@x.io', timestamp: 1700000000, message: c.subject } }
+    }
+  })
+  const stubOf = (all) => JSON.stringify(all === undefined ? { v: 1, workspaceId: 'w1', kind: 'graph' } : { v: 1, workspaceId: 'w1', kind: 'graph', all })
+  const scopeOn = (t) => t.d.querySelector('[data-act="graphScope"].on')?.dataset.all
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
+
+  // The panel button opened the tab in Current branch; the command writes a stub with no mode.
+  let t = modeTab()
+  await t.open(stubOf(false)); await settle()
+  check(scopeOn(t) === '0' && t.calls.filter(([n]) => n === 'scm.log').at(-1)?.[1].all === false, 'a tab opened from a stub with all: false shows Current branch')
+  let n = t.calls.length
+  await t.open(stubOf()); await settle()
+  check(t.calls.length === n && scopeOn(t) === '0', 'a stub of the same workspace with no all sends no request and the tab stays on Current branch: ' + t.calls.slice(n).map(([c]) => c).join(', '))
+  t.w.close()
+
+  // The user clicked Current branch in a tab on All branches: the command leaves the tab as it is.
+  t = modeTab()
+  await t.open(stubOf(true)); await settle()
+  await t.click('[data-act="graphScope"][data-all="0"]'); await settle()
+  await t.click('.g-row[data-hash="' + H2 + '"]'); await settle()
+  const pane = t.d.querySelector('.graph-pane')
+  pane.scrollTop = 28
+  const rowsBefore = [...t.d.querySelectorAll('.g-row')].map((r) => r.dataset.hash).join()
+  n = t.calls.length
+  await t.open(stubOf()); await settle()
+  check(t.calls.length === n && scopeOn(t) === '0', 'after a click on Current branch a stub with no all keeps Current branch and sends nothing')
+  check(t.d.querySelector('.graph-pane') === pane && pane.scrollTop === 28 && [...t.d.querySelectorAll('.g-row')].map((r) => r.dataset.hash).join() === rowsBefore &&
+    t.d.querySelector('.g-row.sel')?.dataset.hash === H2 && t.d.querySelector('.graph-inspector .subject')?.textContent === 'Add cart', 'the list, its scrollTop and the selected commit stay as they were')
+
+  // A stub with all: true (the panel button) still sets the mode and loads the list again.
+  n = t.calls.length
+  await t.open(stubOf(true)); await settle()
+  const log = t.calls.slice(n).filter(([c]) => c === 'scm.log')
+  check(scopeOn(t) === '1' && log.length === 1 && log[0][1].all === true, 'a stub with all: true switches a tab on Current branch to All branches and loads its list again')
+  t.w.close()
+
+  // A new tab from a stub with no mode shows all branches.
+  t = modeTab()
+  await t.open(stubOf()); await settle()
+  check(t.calls.filter(([c]) => c === 'scm.log')[0]?.[1].all === true && scopeOn(t) === '1' && t.d.querySelectorAll('.g-row').length === 2, 'a new tab from a stub with no all asks scm.log with all: true')
+  t.w.close()
+}
+
+// ---- Repo Atlas: the Commit Graph tab of a workspace folder with no Git repo (D11) ----
+{
+  const ONE = [{ id: 'w1', path: '', name: 'demo', isRoot: true }]
+  const plainTab = (lang) => {
+    const worker = { repos: [] }
+    const t = mount({
+      lang,
+      extra: {
+        'scm.activeRepo': () => ({ workspaceId: 'w1', active: '', id: 'w1', repos: worker.repos, truncated: false }),
+        'scm.log': () => ({ commits: [{ hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', refs: [], parents: [], subject: 'First' }], graph: [{ lane: 0, color: 0, top: [], bottom: [], width: 1 }] }),
+        'scm.searchCommits': () => ({ items: [], hasMore: false })
+      }
+    })
+    return Object.assign(t, { worker })
+  }
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
+  const stubText = JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph' })
+
+  let t = plainTab()
+  await t.open(stubText); await settle()
+  const d = t.d
+  check(d.querySelectorAll('.note').length === 1 && d.querySelector('.note').textContent === 'No Git repository in this folder.' && !d.querySelector('.note.err'), 'a folder with no repo shows one note No Git repository in this folder. and no error: ' + d.querySelector('#app').textContent)
+  check(d.querySelector('.path-title')?.textContent === 'Commit Graph' && !d.getElementById('graphRepoPick') && !d.getElementById('graphQuery') && !d.querySelector('[data-act="graphScope"]') && !d.querySelector('.g-row') && !d.querySelector('.graph-inspector'), 'with no repo the header reads Commit Graph and the tab has no select, search, branch mode, rows or details pane')
+  check(!t.calls.some(([c]) => c === 'scm.log' || c === 'scm.searchCommits'), 'with no repo the page asks no scm.log and no scm.searchCommits')
+  // A repo is made; the tab comes back into view.
+  t.worker.repos = ONE
+  d.dispatchEvent(new t.w.Event('visibilitychange'))
+  await settle()
+  check(t.calls.some(([c, i]) => c === 'scm.log' && i.workspaceId === 'w1') && d.querySelectorAll('.g-row').length === 1 && !d.querySelector('.note') , 'when the tab comes back into view with a repo it reads the graph of that repo and shows its rows')
+  check(d.querySelector('.path-title')?.textContent === 'Commit Graph · demo', 'with one repo the header is as before: ' + d.querySelector('.path-title')?.textContent)
+  t.w.close()
+
+  t = plainTab('zh-CN')
+  await t.open(stubText); await settle()
+  check(t.d.querySelector('.note')?.textContent === '此文件夹中没有 Git 仓库。', 'with uiLanguage zh-CN the note reads 此文件夹中没有 Git 仓库。: ' + t.d.querySelector('.note')?.textContent)
+  t.w.close()
+
+  // A folder that is a repo: the tab is as today.
+  t = plainTab()
+  t.worker.repos = ONE
+  await t.open(stubText); await settle()
+  check(t.d.querySelector('.path-title')?.textContent === 'Commit Graph · demo' && t.d.querySelectorAll('.g-row').length === 1, 'with one repo the tab reads Commit Graph · demo and shows its graph')
+  t.w.close()
+}
+
 console.log(errors.length ? errors.join('\n') : 'editor smoke OK')
 process.exit(errors.length ? 1 : 0)

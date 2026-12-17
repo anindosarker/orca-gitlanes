@@ -619,3 +619,69 @@ test('scm.graphOpen in a folder that is no repo writes the stub into .repo-atlas
     rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('the command openGraph writes a stub with no branch mode, so an open tab keeps its own', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-graph-'))
+  try {
+    const ws = join(base, 'my-ws')
+    nestedRepo(ws, 'main')
+    const host = activeHost(ws)
+    const worker = await mountWorker(main, { host })
+    const opened = () => (host.callsOf('editor.open') as { workspaceId: string; path: string }[]).at(-1)!
+    const stubAt = (path: string) => JSON.parse(readFileSync(join(ws, path), 'utf8'))
+
+    assert.equal(await worker.command('openGraph'), 'Opened Commit Graph for my-ws')
+    const file = opened().path
+    let stub = stubAt(file)
+    assert.deepEqual([stub.workspaceId, stub.kind, 'all' in stub], ['w1', 'graph', false])
+
+    // The panel button wrote Current branch; the command writes the same file again, with no mode.
+    await worker.request('scm.graphOpen', { workspaceId: 'w1', all: false })
+    assert.equal(opened().path, file)
+    assert.equal(stubAt(file).all, false)
+    await worker.command('openGraph')
+    assert.equal(opened().path, file)
+    stub = stubAt(file)
+    assert.deepEqual([stub.workspaceId, stub.kind, 'all' in stub], ['w1', 'graph', false])
+
+    // The panel button keeps sending its own mode: all: true, false and none write true, false and true.
+    const modes: boolean[] = []
+    for (const all of [true, false, undefined]) {
+      await worker.request('scm.graphOpen', all === undefined ? { workspaceId: 'w1' } : { workspaceId: 'w1', all })
+      assert.equal(opened().path, file)
+      modes.push(stubAt(file).all)
+    }
+    assert.deepEqual(modes, [true, false, true])
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('the Commit Graph tab opens in a workspace folder with no Git repo', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-graph-'))
+  try {
+    const plain = join(base, 'plain')
+    mkdirSync(plain)
+    writeFileSync(join(plain, 'notes.txt'), 'no repo here\n')
+    const host = activeHost(plain)
+    const worker = await mountWorker(main, { host })
+    const stubPath = join('.repo-atlas', 'Commit Graph _ plain.repoatlas')
+
+    assert.equal(await worker.command('openGraph'), 'Opened Commit Graph for plain')
+    let call = (host.callsOf('editor.open') as { workspaceId: string; path: string }[]).at(-1)!
+    assert.deepEqual([call.workspaceId, call.path], ['w1', stubPath])
+    assert.equal(existsSync(join(plain, '.git')), false)
+    const stub = JSON.parse(readFileSync(join(plain, stubPath), 'utf8'))
+    assert.deepEqual([stub.workspaceId, stub.kind], ['w1', 'graph'])
+
+    assert.deepEqual(await worker.request('scm.graphOpen', { workspaceId: 'w1' }), { opened: true })
+    call = (host.callsOf('editor.open') as { workspaceId: string; path: string }[]).at(-1)!
+    assert.deepEqual([call.workspaceId, call.path], ['w1', stubPath])
+    assert.equal(existsSync(join(plain, '.git')), false)
+    assert.deepEqual((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).repos, [])
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
