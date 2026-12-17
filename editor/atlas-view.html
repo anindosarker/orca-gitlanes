@@ -385,6 +385,22 @@
   .gi-file.sel { background: color-mix(in srgb, var(--orca-primary, #3794ff) 14%, transparent); }
   .gi-file .p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; }
   .gi-diff { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  /* The repo select in the Commit Graph header: the repo name and a chevron; its list is Orca's popover. */
+  .graph-repo-pick { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; height: 22px; margin-left: -2px; padding: 0 4px;
+                     border-radius: 4px; font: inherit; color: var(--orca-foreground); vertical-align: middle; }
+  .graph-repo-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .graph-repo-pick svg.chev { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; color: var(--dim); }
+  .graph-repo-pick:hover, .graph-repo-pick[aria-expanded="true"] { background: var(--hover); }
+  .graph-repo-pick:focus-visible { outline: 1px solid var(--orca-ring, #3794ff); outline-offset: -1px; }
+  .graph-repo-list { position: fixed; z-index: 120; min-width: 220px; max-width: min(360px, calc(100vw - 12px)); max-height: 60vh; overflow-y: auto; padding: 4px;
+                     background: var(--orca-popover, var(--orca-background)); color: var(--orca-popover-foreground, var(--orca-foreground));
+                     border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 12px; }
+  .graph-repo-opt { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 10px; border-radius: 4px; text-align: left; white-space: nowrap; }
+  .graph-repo-opt:hover, .graph-repo-opt:focus { background: var(--hover); outline: none; }
+  .graph-repo-opt .ck { width: 12px; flex: none; color: var(--orca-primary, #3794ff); }
+  .graph-repo-opt .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .graph-repo-opt .p { margin-left: auto; padding-left: 18px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; min-width: 0; font-family: var(--mono); font-size: 11.5px; }
+  .graph-repo-list .more { padding: 5px 10px; color: var(--dim); }
 </style>
 </head>
 <body>
@@ -404,6 +420,8 @@ const freshAtlas = () => ({
   fileHistory: null, fhExpanded: {}, fhDiffs: {}, fhCompareA: null, fhCompareB: null, fhCompareDiff: null, fhRestoreAsk: null,
   graphCommits: [], graphLanes: [], graphAll: true, graphQuery: '', graphLimit: 120, graphHasMore: false,
   graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphPrompt: null,
+  // The repo the Commit Graph tab shows: the active repo of its workspace (`scm.activeRepo`), which it follows.
+  graphRepo: null, graphRepoId: null, graphRepoOpen: false, graphRepoFocus: 0,
   graphSelected: null, graphInfo: null, graphFiles: [], graphFilePath: null, graphFileDiff: null, graphLoading: false,
   rebaseBase: '', rebaseIsRoot: false, rebaseBranch: null, rebasePlan: [], rebaseLoading: false, rebaseBusy: false, rebaseNotice: null
 })
@@ -453,6 +471,8 @@ const I18N_ZH = {
   'Conversation': '讨论', 'Commits': '提交', 'Files changed': '文件变更', 'Open on GitHub': '在 GitHub 打开', 'Checkout': '检出分支',
   'Parents': '父提交', 'No commits match this query.': '没有匹配的提交。', 'Uncommitted': '未提交',
   'Truncated to first 5,000 lines.': '仅显示前 5,000 行。', 'No diff for this file.': '该文件无差异内容。',
+  'Switch repository': '切换仓库', 'Repository': '仓库', 'Repositories': '仓库',
+  'More than 50 repositories: not all are listed.': '超过 50 个仓库：未全部列出。',
   'Showing blame at': '当前查看版本：', 'Click any line to inspect its commit and walk earlier changes.': '点击任意代码行查看提交详情并逐层往前追溯。'
 }
 const tr = (en) => (state.lang === 'zh' && I18N_ZH[en]) ? I18N_ZH[en] : en
@@ -485,6 +505,13 @@ function relTime(ts) {
   return state.lang === 'zh' ? `${y} 年前` : `${y}y ago`
 }
 
+/**
+ * The repo id the tab works on. A Commit Graph tab follows the active repo of its workspace (the stub's repo until the
+ * worker answers); diff, blame and file history tabs keep the repo of their stub.
+ */
+function tabRepoId() {
+  return (state.stub && state.stub.kind === 'graph' && state.graphRepoId) || state.stub.workspaceId
+}
 function request(name, input) {
   // A commit stub names a commit; a pull request stub names a PR number. The worker validates either one again.
   const k = state.stub.kind
@@ -494,7 +521,7 @@ function request(name, input) {
     : k === 'range' ? (state.stub.head ? { base: state.stub.base, head: state.stub.head } : { base: state.stub.base })
     : (k === 'blame' || k === 'graph' || k === 'rebase') ? {}
     : { hash: state.stub.hash }
-  return orca.plugin.request(name, Object.assign({ workspaceId: state.stub.workspaceId }, subject, input || {}))
+  return orca.plugin.request(name, Object.assign({ workspaceId: tabRepoId() }, subject, input || {}))
 }
 
 /* ---------- diff model ---------- */
@@ -1484,11 +1511,36 @@ function graphRefsPopoverHTML() {
     sec('Local Branches', r.branches) + sec('Remote Branches', r.remoteBranches) + sec('Tags', r.tags) + `</div>`
 }
 
+/** The repos of the tab's workspace, when there is more than one to pick from. */
+function graphRepos() {
+  const list = (state.graphRepo && state.graphRepo.repos) || []
+  return list.length > 1 ? list : []
+}
+/** The repo select of the header: every repo of the workspace with its relative path, the root first as `/`. */
+function graphRepoPickHTML() {
+  const list = graphRepos()
+  const cur = list.find((r) => r.id === tabRepoId())
+  const name = cur ? cur.name : ((state.stub && state.stub.repoName) || '')
+  return `<button class="graph-repo-pick" id="graphRepoPick" data-act="graphRepoToggle" aria-haspopup="listbox" aria-expanded="${state.graphRepoOpen}" ` +
+    `aria-label="${esc(tr('Repository') + ': ' + name)}" title="${esc(tr('Switch repository'))}"><span>${esc(name)}</span>${chevron}</button>`
+}
+function graphRepoListHTML() {
+  if (!state.graphRepoOpen) return ''
+  const list = graphRepos()
+  return `<div class="graph-repo-list" id="graphRepoList" role="listbox" aria-label="${esc(tr('Repositories'))}">` + list.map((r) => {
+    const on = r.id === tabRepoId()
+    return `<button class="graph-repo-opt" role="option" aria-selected="${on}" data-act="graphRepoPick" data-id="${esc(r.id)}">` +
+      `<span class="ck">${on ? '✓' : ''}</span><span class="nm">${esc(r.name)}</span><span class="p">${esc(r.path || '/')}</span></button>`
+  }).join('') + (state.graphRepo && state.graphRepo.truncated ? `<div class="more">${esc(tr('More than 50 repositories: not all are listed.'))}</div>` : '') + '</div>'
+}
+
 function graphPageHTML() {
   const repo = (state.stub && state.stub.repoName) || ''
   const refCnt = state.graphSelectedRefs.length
-  let h = `<div class="graph-shell"><div class="atlas-bar">` +
-    `<span class="path-title">${esc(tr('Commit Graph'))}${repo ? ' · ' + esc(repo) : ''}</span>` +
+  // More than one repo: the repo name is a select; one repo: the plain name, as before.
+  const repoHTML = graphRepos().length ? ' · ' + graphRepoPickHTML() : repo ? ' · ' + esc(repo) : ''
+  let h = `<div class="graph-shell">${graphRepoListHTML()}<div class="atlas-bar">` +
+    `<span class="path-title">${esc(tr('Commit Graph'))}${repoHTML}</span>` +
     `<input class="search" id="graphQuery" style="width:260px" value="${esc(state.graphQuery)}" placeholder="${esc(tr('Search commits (message, @author, file:, change:, #sha)…'))}" />` +
     `<span class="seg"><button data-act="graphScope" data-all="1" class="${!refCnt && state.graphAll ? 'on' : ''}">${esc(tr('All branches'))}</button>` +
     `<button data-act="graphScope" data-all="0" class="${!refCnt && !state.graphAll ? 'on' : ''}">${esc(tr('Current branch'))}</button></span>` +
@@ -1643,7 +1695,13 @@ function render() {
   if (state.error) { app.innerHTML = `<div class="note err">${esc(state.error)}</div>`; return }
   const kind = state.stub && state.stub.kind
   if (kind === 'blame') { app.innerHTML = blamePageHTML(); return }
-  if (kind === 'graph') { app.innerHTML = graphPageHTML(); return }
+  if (kind === 'graph') {
+    const el = document.activeElement
+    const hadFocus = !!(el && (el.id === 'graphRepoPick' || (el.closest && el.closest('#graphRepoList'))))
+    app.innerHTML = graphPageHTML()
+    afterGraphRender(hadFocus)
+    return
+  }
   if (kind === 'rebase') { app.innerHTML = rebasePageHTML(); return }
   const isPr = kind === 'pr'
   if (!(isPr ? state.pr : state.info)) { app.innerHTML = '<div class="skel"><span class="sk" style="width:55%;height:20px"></span><span class="sk" style="width:35%;height:12px"></span><span class="sk" style="width:100%;height:64px;border-radius:10px"></span><span class="sk" style="width:100%;height:120px;border-radius:10px"></span></div>'; return }
@@ -1828,6 +1886,121 @@ async function loadGraphRefs(token) {
   } catch (e) { /* best effort */ }
 }
 
+/* ---------- the repo of the Commit Graph tab ----------
+   The worker stores one active repo per workspace. The tab shows it, and follows it: a pick in the sidebar's select (or
+   another tab's) reaches the tab as `scm.activeRepoChanged`, and a pick in the tab's select goes to the worker, which
+   tells the sidebar. */
+async function loadGraphRepo(token) {
+  try {
+    const r = await orca.plugin.request('scm.activeRepo', { workspaceId: state.stub.workspaceId })
+    if (token !== state.token || !r || typeof r.id !== 'string' || !Array.isArray(r.repos)) return
+    state.graphRepo = r
+    state.graphRepoId = r.id
+  } catch (e) { /* the worker cannot say: the tab stays on the repo of its stub */ }
+}
+/** Shows the repo `id` in the tab: the commits, filters and selection of the old repo are dropped. */
+function switchGraphRepo(id) {
+  if (!state.stub || state.stub.kind !== 'graph') return
+  if (id === tabRepoId()) { render(); return }
+  state.graphRepoId = id
+  Object.assign(state, {
+    graphCommits: [], graphLanes: [], graphHasMore: false, graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphPrompt: null,
+    graphSelected: null, graphInfo: null, graphFiles: [], graphFilePath: null, graphFileDiff: null, error: null
+  })
+  loadGraphData(++state.token)
+}
+/** Reads the active repo again (the tab came back into view, or the stored repo changed) and follows it. */
+/** Opening the list reads the repos again, so a repo made since the tab opened is in it. */
+async function recheckGraphRepoList() {
+  try {
+    const r = await orca.plugin.request('scm.activeRepo', { workspaceId: tabRepoId() })
+    if (!state.graphRepoOpen || !r || !Array.isArray(r.repos) || r.workspaceId !== (state.graphRepo && state.graphRepo.workspaceId)) return
+    state.graphRepo = Object.assign({}, state.graphRepo, { repos: r.repos, truncated: r.truncated })
+    render()
+  } catch (e) { /* the list on screen stays */ }
+}
+async function recheckGraphRepo() {
+  if (!state.stub || state.stub.kind !== 'graph') return
+  try {
+    const r = await orca.plugin.request('scm.activeRepo', { workspaceId: state.stub.workspaceId })
+    if (!state.stub || state.stub.kind !== 'graph' || !r || typeof r.id !== 'string' || !Array.isArray(r.repos)) return
+    state.graphRepo = r
+    switchGraphRepo(r.id)
+  } catch (e) { /* best effort */ }
+}
+async function pickGraphRepo(id) {
+  const entry = graphRepos().find((r) => r.id === id)
+  closeGraphRepo(true)
+  if (!entry || id === tabRepoId()) return
+  try {
+    const r = await orca.plugin.request('scm.setActiveRepo', { workspaceId: id })
+    if (r && Array.isArray(r.repos)) state.graphRepo = r
+    switchGraphRepo(r && typeof r.id === 'string' ? r.id : id)
+  } catch (e) { toast(errText(e), true) }
+}
+function openGraphRepo() {
+  const list = graphRepos()
+  if (!list.length) return
+  state.graphRepoOpen = true
+  state.graphRepoFocus = Math.max(0, list.findIndex((r) => r.id === tabRepoId()))
+  render()
+}
+function closeGraphRepo(focusPick) {
+  if (!state.graphRepoOpen) return
+  state.graphRepoOpen = false
+  render()
+  if (focusPick) document.getElementById('graphRepoPick')?.focus()
+}
+/** Puts the open list under the select (fixed, so the header never clips it) and keeps the keyboard focus. */
+function afterGraphRender(hadFocus) {
+  const pick = document.getElementById('graphRepoPick')
+  const list = document.getElementById('graphRepoList')
+  if (pick && list) {
+    const r = pick.getBoundingClientRect()
+    list.style.left = Math.max(6, Math.min(r.left, window.innerWidth - list.offsetWidth - 6)) + 'px'
+    list.style.top = (r.bottom + 4) + 'px'
+    if (hadFocus || document.activeElement === document.body || !document.activeElement) list.querySelectorAll('.graph-repo-opt')[state.graphRepoFocus]?.focus()
+  } else if (hadFocus && pick) pick.focus()
+}
+// Keyboard of the select, ahead of the graph's own arrow keys: arrows, Home, End and Enter as in a select.
+document.addEventListener('keydown', (e) => {
+  if (!state.stub || state.stub.kind !== 'graph') return
+  const t = e.target
+  if (t && t.id === 'graphRepoPick' && !state.graphRepoOpen && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) {
+    e.preventDefault(); e.stopPropagation(); openGraphRepo(); return
+  }
+  if (!state.graphRepoOpen) return
+  const opts = [...document.querySelectorAll('#graphRepoList .graph-repo-opt')]
+  const i = opts.indexOf(document.activeElement)
+  const go = (n) => { e.preventDefault(); e.stopPropagation(); state.graphRepoFocus = (n + opts.length) % opts.length; opts[state.graphRepoFocus]?.focus() }
+  if (e.key === 'ArrowDown') go(i + 1)
+  else if (e.key === 'ArrowUp') go(i < 0 ? opts.length - 1 : i - 1)
+  else if (e.key === 'Home') go(0)
+  else if (e.key === 'End') go(opts.length - 1)
+  else if ((e.key === 'Enter' || e.key === ' ') && i >= 0) { e.preventDefault(); e.stopPropagation(); pickGraphRepo(opts[i].dataset.id) }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeGraphRepo(true) }
+  else if (e.key === 'Tab') closeGraphRepo(false)
+}, true)
+// A click outside the open list closes it.
+document.addEventListener('mousedown', (e) => {
+  if (state.graphRepoOpen && !(e.target.closest && e.target.closest('#graphRepoList, #graphRepoPick'))) closeGraphRepo(false)
+}, true)
+if (orca.plugin && typeof orca.plugin.on === 'function') {
+  orca.plugin.on('scm.activeRepoChanged', (p) => {
+    if (!p || typeof p.id !== 'string' || !state.stub || state.stub.kind !== 'graph' || !state.graphRepo || p.workspaceId !== state.graphRepo.workspaceId) return
+    // A repo the tab's list does not have yet: the list is read again with it.
+    if (!state.graphRepo.repos.some((r) => r.id === p.id)) { recheckGraphRepo(); return }
+    state.graphRepo = Object.assign({}, state.graphRepo, { active: p.active, id: p.id })
+    if (state.graphRepoOpen) state.graphRepoOpen = false
+    switchGraphRepo(p.id)
+  })
+}
+// Should a post miss the tab, the stored repo (written by the worker) and coming back into view catch it up.
+if (orca.storage && typeof orca.storage.onDidChange === 'function') {
+  orca.storage.onDidChange((c) => { if (c && typeof c.key === 'string' && state.graphRepo && c.key === 'active:' + state.graphRepo.workspaceId) recheckGraphRepo() })
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.graphRepo) recheckGraphRepo() })
+
 async function loadGraphData(token) {
   state.graphLoading = true
   render()
@@ -1891,7 +2064,7 @@ async function loadFhCompare(token) {
     const input = state.fhCompareB === 'WORKING'
       ? { from: state.fhCompareA, path: state.blamePath }
       : { from: state.fhCompareA, to: state.fhCompareB, path: state.blamePath }
-    const d = await orca.plugin.request('scm.compareFileDiff', { workspaceId: state.stub.workspaceId, ...input })
+    const d = await orca.plugin.request('scm.compareFileDiff', { workspaceId: tabRepoId(), ...input })
     if (token === state.token) { state.fhCompareDiff = d; render() }
   } catch (e) {
     if (token === state.token) { state.fhCompareDiff = { error: errText(e) }; render() }
@@ -1959,6 +2132,8 @@ async function show(stub) {
     }
     if (stub.kind === 'graph') {
       state.graphAll = stub.all !== false
+      await loadGraphRepo(token)
+      if (token !== state.token) return
       await loadGraphData(token)
       return
     }
@@ -2187,7 +2362,7 @@ document.addEventListener('click', async (e) => {
       const filePath = act_.dataset.path
       if (!filePath) return
       if (isWorkEditable() && state.editFile.saveState !== 'error') await flushAutoSave()
-      orca.plugin.request('scm.open', { workspaceId: state.stub.workspaceId, path: filePath }).catch((err) => toast(errText(err), true))
+      orca.plugin.request('scm.open', { workspaceId: tabRepoId(), path: filePath }).catch((err) => toast(errText(err), true))
       return
     }
     if (a === 'openFullEdit') {
@@ -2243,7 +2418,7 @@ document.addEventListener('click', async (e) => {
       const saved = await flushAutoSave()
       if (!saved) return
       try {
-        await orca.plugin.request('scm.stage', { workspaceId: state.stub.workspaceId, paths: [state.editFile.path] })
+        await orca.plugin.request('scm.stage', { workspaceId: tabRepoId(), paths: [state.editFile.path] })
         state.hadConflicts = false
         toast(tr('Saved'))
         await refreshWorkDiff()
@@ -2281,12 +2456,18 @@ document.addEventListener('click', async (e) => {
       if (state.fhRestoreAsk !== hash) { state.fhRestoreAsk = hash; render(); return }
       state.fhRestoreAsk = null
       try {
-        await orca.plugin.request('scm.restoreFileAt', { workspaceId: state.stub.workspaceId, hash, path })
+        await orca.plugin.request('scm.restoreFileAt', { workspaceId: tabRepoId(), hash, path })
         toast(tr('File restored to selected revision.'))
       } catch (err) { toast(errText(err), true) }
       render()
       return
     }
+    if (a === 'graphRepoToggle') {
+      if (state.graphRepoOpen) closeGraphRepo(true)
+      else { openGraphRepo(); recheckGraphRepoList() }
+      return
+    }
+    if (a === 'graphRepoPick') { pickGraphRepo(act_.dataset.id); return }
     if (a === 'graphRefToggle') {
       state.graphRefPopOpen = !state.graphRefPopOpen
       render()
