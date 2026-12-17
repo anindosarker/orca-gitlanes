@@ -1,5 +1,36 @@
 // The panel <-> worker contract, declared once: src/panel.tsx and src/worker.ts both read it.
-export {}
+
+/** `<workspaceId>` for the workspace folder, `<workspaceId>::<relative path>` for a nested repo. */
+export type RepoId = string
+
+export interface RepoEntry {
+  readonly id: RepoId
+  /** Relative to the workspace folder, with `/`; `''` for the workspace folder itself. */
+  readonly path: string
+  /** The last part of `path`; for the workspace folder, the name `scm.context` gives as `repo`. */
+  readonly name: string
+  readonly isRoot: boolean
+  /** Left out for a repo named in `skip`. `HEAD` detached: the short commit id. */
+  readonly branch?: string
+  /** The count of changed files (staged, unstaged and untracked). Left out for a repo named in `skip`. */
+  readonly changes?: number
+}
+
+export interface ReposRequest {
+  /** The id of the workspace, never a nested id. */
+  readonly workspaceId: string
+  /** Relative paths of the repos that are off: listed, but no `git` runs in them. */
+  readonly skip?: readonly string[]
+  /** Relative path of the active repo, `''` for the workspace folder. */
+  readonly active?: string
+  readonly rescan?: boolean
+}
+
+export interface ReposReply {
+  /** The workspace folder first when it is a repo, then the nested repos sorted by `path`. */
+  readonly repos: readonly RepoEntry[]
+  readonly truncated: boolean
+}
 
 declare module 'orca' {
   /** One row of the Staged Changes / Changes / Merge Conflicts lists. */
@@ -555,8 +586,13 @@ declare module 'orca' {
       input: { workspaceId: string; index: number; action: 'apply' | 'pop' | 'drop' | 'clear' }
       output: ScmStatus
     }
-    /** The focused workspace, or null when none is open or it is not a Git repository. */
-    'scm.context': { output: { workspaceId: string; name: string; repo: string } | null }
+    /**
+     * The focused workspace, or null when none is open, or its folder is not a Git repository and holds none.
+     * `workspaceId` is the workspace's own id; `rootIsRepo` is false when only nested repos were found.
+     */
+    'scm.context': { output: { workspaceId: string; name: string; repo: string; rootIsRepo: boolean } | null }
+    /** The Git repos of a workspace folder: the folder itself when it is a repo, then nested repos. */
+    'scm.repos': { input: ReposRequest; output: ReposReply }
     'scm.status': { input: { workspaceId: string }; output: ScmStatus }
     /** Unified diff text of one file; `staged` picks the index-vs-HEAD side. */
     'scm.diff': {

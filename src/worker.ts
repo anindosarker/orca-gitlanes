@@ -34,6 +34,8 @@ import {
 import { assertSafeCompareRef, buildSearchLogArgs, parseSearchQuery } from './search'
 import { FILE_HISTORY_FORMAT, parseFileHistory, parsePorcelainBlame } from './blame'
 import { buildRebaseTodo, parseReflog, REFLOG_FORMAT } from './rebase'
+import { findRepos, makeRepoId, parseRepoId } from './repos'
+import type { RepoEntry } from './protocol'
 
 const MAX_DIFF_BYTES = 200_000
 const MAX_EDIT_BYTES = 2_000_000
@@ -241,12 +243,92 @@ function copyToClipboard(text: string): Promise<void> {
   })
 }
 
+/** Runs `fn` on each item, at most `limit` at a time, and keeps the order. */
+async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const lane = async () => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await fn(items[i]!)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane))
+  return out
+}
+
+/** The folder of a nested repo, or null when it is no longer a plain folder inside the workspace folder. */
+function nestedFolder(root: string, rel: string): string | null {
+  const dir = join(root, ...rel.split('/'))
+  const st = lstatOrNull(dir)
+  if (!st || st.isSymbolicLink() || !st.isDirectory()) return null
+  try {
+    return realpathSync(dir).startsWith(realpathSync(root) + sep) ? dir : null
+  } catch {
+    return null
+  }
+}
+
+/** How long a scan of a workspace folder for repos is reused; `scm.repos` with `rescan` scans at once. */
+const SCAN_TTL_MS = 30_000
+
 export default function activate(orca: OrcaWorkerApi): void {
-  async function folder(workspaceId: string): Promise<string> {
+  type Scan = { root: string; at: number; paths: string[]; truncated: boolean }
+  // The last scan of each workspace folder, and the scans running now, so two requests share one walk.
+  const scans = new Map<string, Scan>()
+  const scanning = new Map<string, Promise<Scan>>()
+  // The active repo of each workspace (its relative path), as the panel last named it in `scm.repos`.
+  const activeRepo = new Map<string, string>()
+
+  async function scanOf(workspaceId: string, root: string, fresh: boolean): Promise<Scan> {
+    const cached = scans.get(workspaceId)
+    if (!fresh && cached && cached.root === root && Date.now() - cached.at < SCAN_TTL_MS) return cached
+    const running = scanning.get(workspaceId)
+    if (running) {
+      const scan = await running
+      if (scan.root === root) return scan
+    }
+    // Stamped with its start, so a repo made while a scan runs counts as newer than that scan.
+    const started = Date.now()
+    const job = findRepos(root)
+      .then(({ paths, truncated }) => {
+        const scan = { root, at: started, paths, truncated }
+        scans.set(workspaceId, scan)
+        return scan
+      })
+      .finally(() => {
+        if (scanning.get(workspaceId) === job) scanning.delete(workspaceId)
+      })
+    scanning.set(workspaceId, job)
+    return job
+  }
+
+  /**
+   * A repo id to its workspace and folder. The workspace id alone is the workspace folder; a nested id is accepted
+   * only when the last scan of that workspace found its path, after one fresh scan when it did not.
+   */
+  async function repoOf(id: string): Promise<{ workspaceId: string; rel: string; cwd: string }> {
     const { workspaces } = await orca.host.call('workspace.list')
-    const found = workspaces.find((w) => w.id === workspaceId)
-    if (!found) throw coded('invalid_params', 'Unknown workspace.')
-    return found.path
+    const parsed = parseRepoId(id, workspaces.map((w) => w.id))
+    const ws = parsed && workspaces.find((w) => w.id === parsed.workspaceId)
+    if (!parsed || !ws) throw coded('invalid_params', 'Unknown workspace.')
+    if (!parsed.path) return { workspaceId: ws.id, rel: '', cwd: ws.path }
+    const asked = Date.now()
+    let scan = await scanOf(ws.id, ws.path, false)
+    if (!scan.paths.includes(parsed.path) && scan.at < asked) scan = await scanOf(ws.id, ws.path, true)
+    const cwd = scan.paths.includes(parsed.path) ? nestedFolder(ws.path, parsed.path) : null
+    if (!cwd) throw coded('invalid_params', 'Unknown repository.')
+    return { workspaceId: ws.id, rel: parsed.path, cwd }
+  }
+
+  async function folder(repoId: string): Promise<string> {
+    return (await repoOf(repoId)).cwd
+  }
+
+  /** Opens a file of a repo in Orca: Orca takes the workspace's own id and a path relative to the workspace folder. */
+  async function openInEditor(repoId: string, path: string): Promise<void> {
+    const { workspaceId, rel } = await repoOf(repoId)
+    await orca.host.call('editor.open', { workspaceId, path: rel ? join(rel, path) : path })
   }
 
   /** Which unfinished operation, if any, left this repository's control files behind. */
@@ -330,9 +412,50 @@ export default function activate(orca: OrcaWorkerApi): void {
     const found = workspaces.find((w) => w.id === context.workspaceId)
     if (!found) return null
     const probe = await git(found.path, ['rev-parse', '--is-inside-work-tree'], [0, 128])
-    if (probe.code !== 0) return null
+    const rootIsRepo = probe.code === 0
+    // A folder that is no repo but holds repos still gets the panel, which then lists those repos.
+    if (!rootIsRepo && (await scanOf(found.id, found.path, false)).paths.length === 0) return null
     // The repository's own name (what VS Code's Repositories row shows), not the worktree's branch label.
-    return { workspaceId: context.workspaceId, name: context.displayName, repo: found.project ?? found.name }
+    return { workspaceId: context.workspaceId, name: context.displayName, repo: found.project ?? found.name, rootIsRepo }
+  })
+
+  /** A repo's branch (the short commit id when `HEAD` is detached) and its count of changed files. */
+  async function repoSummary(cwd: string): Promise<{ branch?: string; changes?: number }> {
+    try {
+      const st = parseStatus((await git(cwd, ['status', '--porcelain=v1', '-z', '-b', '--untracked-files=all'])).stdout)
+      const files = new Set([...st.staged, ...st.changes, ...st.conflicts].map((e) => e.path))
+      const branch = st.branch ?? (await git(cwd, ['rev-parse', '--short', 'HEAD'], [0, 128])).stdout.trim()
+      return { ...(branch ? { branch } : {}), changes: files.size }
+    } catch {
+      // A repo git cannot read is still listed, with no branch or count.
+      return {}
+    }
+  }
+
+  orca.panels.handle('scm.repos', async ({ workspaceId, skip, active, rescan }) => {
+    const { workspaces } = await orca.host.call('workspace.list')
+    // Only a workspace's own id: a nested id names one repo, not the folder to scan.
+    const ws = workspaces.find((w) => w.id === workspaceId)
+    if (!ws) throw coded('invalid_params', 'Unknown workspace.')
+    const scan = await scanOf(ws.id, ws.path, rescan === true)
+    if (typeof active === 'string') {
+      if (scan.paths.includes(active) || active === '') activeRepo.set(ws.id, active)
+      else activeRepo.delete(ws.id)
+    }
+    const off = new Set(Array.isArray(skip) ? skip.filter((p): p is string => typeof p === 'string') : [])
+    const rootName = ws.project ?? ws.name
+    const repos = await mapLimit(scan.paths, 8, async (path): Promise<RepoEntry> => {
+      const entry: RepoEntry = {
+        id: makeRepoId(ws.id, path),
+        path,
+        name: path ? path.slice(path.lastIndexOf('/') + 1) : rootName,
+        isRoot: path === ''
+      }
+      if (off.has(path)) return entry
+      const cwd = path ? nestedFolder(ws.path, path) : ws.path
+      return cwd ? { ...entry, ...(await repoSummary(cwd)) } : entry
+    })
+    return { repos, truncated: scan.truncated }
   })
 
   orca.panels.handle('scm.status', async ({ workspaceId }) => status(await folder(workspaceId)))
@@ -1162,7 +1285,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     await rangeRef(cwd, base)
     await localHeadRef(cwd, head)
     const relative = await writeDiffStub(cwd, { workspaceId, kind: 'range', base, head: head ?? null, path: path ?? null }, `${path ? basename(path) : 'all files'} vs ${base}`)
-    await orca.host.call('editor.open', { workspaceId, path: relative })
+    await openInEditor(workspaceId, relative)
     return { opened: true as const }
   })
 
@@ -1306,7 +1429,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const cwd = await folder(workspaceId)
     await githubContext(cwd)
     const relative = await writeDiffStub(cwd, { workspaceId, kind: 'pr', number }, `PR #${number}`)
-    await orca.host.call('editor.open', { workspaceId, path: relative })
+    await openInEditor(workspaceId, relative)
     return { opened: true as const }
   })
 
@@ -1740,7 +1863,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const cwd = await folder(workspaceId)
     await git(cwd, ['cat-file', '-e', `${hash}^{commit}`])
     const relative = await writeDiffStub(cwd, { workspaceId, hash, path: path ?? null }, `${path ? basename(path) : 'all files'} @ ${hash.slice(0, 7)}`)
-    await orca.host.call('editor.open', { workspaceId, path: relative })
+    await openInEditor(workspaceId, relative)
     return { opened: true as const }
   })
 
@@ -1831,14 +1954,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     // Opened in this plugin's own viewer (the same one commits and pull requests use), so a changed file's diff reads
     // like every other diff here. Orca's built-in diff tab can't be recoloured by a plugin.
     const relative = await writeDiffStub(cwd, { workspaceId, kind: 'work', path, staged: !!staged }, `${basename(path)} (${staged ? 'staged' : 'changes'})`)
-    await orca.host.call('editor.open', { workspaceId, path: relative })
+    await openInEditor(workspaceId, relative)
     return { opened: true as const }
   })
 
   orca.panels.handle('scm.open', async ({ workspaceId, path }) => {
     assertSafePaths([path])
-    await folder(workspaceId)
-    await orca.host.call('editor.open', { workspaceId, path })
+    await openInEditor(workspaceId, path)
     return { opened: true as const }
   })
 
@@ -1894,7 +2016,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const cwd = await folder(workspaceId)
     const hash = (await git(cwd, ['rev-parse', '--verify', `stash@{${index}}`])).stdout.trim()
     const relative = await writeDiffStub(cwd, { workspaceId, hash, path: null }, `stash@{${index}}`)
-    await orca.host.call('editor.open', { workspaceId, path: relative })
+    await openInEditor(workspaceId, relative)
     return { opened: true as const }
   })
 
@@ -1932,7 +2054,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const b = to === undefined ? null : await compareRef(cwd, to)
     const clean = (t: unknown) => String(t ?? '').replace(/[\u0000-\u001f]/g, ' ').slice(0, 80)
     const relative = await writeDiffStub(cwd, { workspaceId, kind: 'compare', from: a, to: b, fromLabel: clean(fromLabel), toLabel: clean(toLabel) }, `${clean(fromLabel)} vs ${clean(toLabel)}`)
-    await orca.host.call('editor.open', { workspaceId, path: relative })
+    await openInEditor(workspaceId, relative)
     return { opened: true as const }
   })
 
@@ -2025,7 +2147,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const shortTag = safeRev === 'HEAD' || safeRev === 'WORKING' ? '' : ` @ ${safeRev.slice(0, 7)}`
     const label = `${basename(path)} (${tab === 'history' ? 'History' : 'Blame'}${shortTag})`
     const relative = await writeDiffStub(cwd, { workspaceId, kind: 'blame', path, rev: safeRev, tab: tab ?? 'blame' }, label)
-    await orca.host.call('editor.open', { workspaceId, path: relative })
+    await openInEditor(workspaceId, relative)
     return { opened: true as const }
   })
 
@@ -2033,7 +2155,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const cwd = await folder(workspaceId)
     const repoName = basename(cwd) || 'repo'
     const relative = await writeDiffStub(cwd, { workspaceId, kind: 'graph', all: all !== false, repoName }, `Commit Graph — ${repoName}`)
-    await orca.host.call('editor.open', { workspaceId, path: relative })
+    await openInEditor(workspaceId, relative)
     return { opened: true as const }
   })
 
@@ -2078,7 +2200,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const resolved = await resolveRebaseBase(cwd, base)
     const tag = resolved === 'ROOT' ? 'root' : resolved.slice(0, 7)
     const relative = await writeDiffStub(cwd, { workspaceId, kind: 'rebase', base: resolved }, `Interactive Rebase (${tag})`)
-    await orca.host.call('editor.open', { workspaceId, path: relative })
+    await openInEditor(workspaceId, relative)
     return { opened: true as const }
   })
 
@@ -2169,10 +2291,19 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('openGraph', async () => {
     const ctx = await orca.host.call('workspace.readContext')
     if (!ctx?.workspaceId) return 'No Git workspace focused.'
-    const cwd = await folder(ctx.workspaceId)
+    // The active repo the panel last named; the workspace folder before any, or when that repo is gone.
+    let repoId = makeRepoId(ctx.workspaceId, activeRepo.get(ctx.workspaceId) ?? '')
+    let cwd: string
+    try {
+      cwd = await folder(repoId)
+    } catch (error) {
+      if (repoId === ctx.workspaceId) throw error
+      repoId = ctx.workspaceId
+      cwd = await folder(repoId)
+    }
     const repoName = basename(cwd) || 'repo'
-    const relative = await writeDiffStub(cwd, { workspaceId: ctx.workspaceId, kind: 'graph', all: true, repoName }, `Commit Graph — ${repoName}`)
-    await orca.host.call('editor.open', { workspaceId: ctx.workspaceId, path: relative })
+    const relative = await writeDiffStub(cwd, { workspaceId: repoId, kind: 'graph', all: true, repoName }, `Commit Graph — ${repoName}`)
+    await openInEditor(repoId, relative)
     return `Opened Commit Graph for ${repoName}`
   })
 
