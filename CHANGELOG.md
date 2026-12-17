@@ -5,7 +5,10 @@ All notable changes are listed here.
 ## [Unreleased]
 
 ### Added
-- **Nested Repositories**: Git Atlas finds every Git repository inside the workspace folder (the folder itself, then folders with a `.git` entry up to 5 levels down; no hidden folders, no symlinked folders, no `node_modules`; at most 50). The repository name in the Repositories row is a select of them (name and relative path, the workspace folder first as `/`; click or keyboard), and every view works on the one picked. The full-width Commit Graph tab has the same select in its header, in sync with the sidebar both ways: a pick in either one switches the sidebar and every open Commit Graph tab. The active repository of each workspace is kept across restarts. A workspace with one repository shows the plain name, as before. Diff, blame and file history tabs keep the repository they were opened for.
+- **Nested Repositories**: Repo Atlas finds every Git repository inside the workspace folder (the folder itself, then folders with a `.git` entry up to 5 levels down; no hidden folders, no symlinked folders, no `node_modules`; at most 50). The repository name in the Repositories row is a select of them (name and relative path, the workspace folder first as `/`; click or keyboard), and every view works on the one picked. The full-width Commit Graph tab has the same select in its header, in sync with the sidebar both ways: a pick in either one switches the sidebar and every open Commit Graph tab. The active repository of each workspace is kept across restarts. A workspace with one repository shows the plain name, as before. Diff, blame and file history tabs keep the repository they were opened for.
+
+### Changed
+- **Renamed Repo Atlas**: the fork is now the plugin Repo Atlas, with the plugin id `repo-atlas`, so it runs beside the catalog plugin it was forked from. Its tabs are `.repoatlas` files in `.git/repo-atlas/` (`.repo-atlas/` in a linked worktree), which only Repo Atlas opens. A tab opened by the old build stays a tab of the catalog plugin: open it again from Repo Atlas. Settings and stored state start fresh under the new id.
 
 ## [1.2.2] - 2026-12-15
 

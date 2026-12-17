@@ -1,20 +1,20 @@
 {
   "manifestVersion": 2,
-  "id": "git-atlas",
-  "name": "Git Atlas",
+  "id": "repo-atlas",
+  "name": "Repo Atlas",
   "version": "1.2.2",
-  "description": "GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & Compare, Stashes, Worktrees, and GitHub Pull Requests for Orca — bilingual (EN / 中文).",
+  "description": "GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & Compare, Stashes, Worktrees, and GitHub Pull Requests for Orca — bilingual (EN / 中文). A fork of Git Atlas that works on every repository inside a workspace folder.",
   "license": "MIT",
   "author": {
-    "name": "apple-ouyang",
-    "url": "https://github.com/apple-ouyang"
+    "name": "anindosarker",
+    "url": "https://github.com/anindosarker"
   },
-  "repository": "https://github.com/apple-ouyang/orca-git-atlas",
-  "homepage": "https://github.com/apple-ouyang/orca-git-atlas",
+  "repository": "https://github.com/anindosarker/repo-atlas",
+  "homepage": "https://github.com/anindosarker/repo-atlas",
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "Git Atlas for Orca: GitLens-style Source Control sidebar with resizable Commits history, Search & Compare, File Blame heatmap, and full-width Commit Graph."
+    "alt": "Repo Atlas for Orca: GitLens-style Source Control sidebar with resizable Commits history, Search & Compare, File Blame heatmap, and full-width Commit Graph."
   },
   "engines": {
     "orca": ">=1.4.248"
@@ -26,7 +26,7 @@
     "panels": [
       {
         "id": "source-control",
-        "title": "Git Atlas",
+        "title": "Repo Atlas",
         "icon": "branch",
         "entry": "panel/index.html"
       }
@@ -34,9 +34,9 @@
     "customEditors": [
       {
         "id": "atlas-view",
-        "title": "Git Atlas View",
+        "title": "Repo Atlas View",
         "extensions": [
-          ".gitatlas"
+          ".repoatlas"
         ],
         "entry": "editor/atlas-view.html",
         "contentKind": "text",
@@ -46,7 +46,7 @@
     "commands": [
       {
         "id": "openGraph",
-        "title": "Git Atlas: Open Commit Graph",
+        "title": "Repo Atlas: Open Commit Graph",
         "when": "workspace"
       }
     ],
@@ -54,7 +54,7 @@
       {
         "key": "uiLanguage",
         "title": "UI Language",
-        "description": "Display language for the Git Atlas sidebar and views. Auto follows Orca's UI locale.",
+        "description": "Display language for the Repo Atlas sidebar and views. Auto follows Orca's UI locale.",
         "type": "string",
         "default": "auto",
         "enum": [

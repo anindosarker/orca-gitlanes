@@ -1,5 +1,5 @@
 {
-  "name": "orca-git-atlas",
+  "name": "repo-atlas",
   "version": "1.2.2",
   "private": true,
   "description": "GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & Compare, and GitHub Pull Requests for Orca.",
@@ -12,15 +12,18 @@
     "commit-graph",
     "pull-requests"
   ],
-  "author": "apple-ouyang (https://github.com/apple-ouyang)",
+  "author": "anindosarker (https://github.com/anindosarker)",
+  "contributors": [
+    "apple-ouyang (https://github.com/apple-ouyang)"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/apple-ouyang/orca-git-atlas.git"
+    "url": "git+https://github.com/anindosarker/repo-atlas.git"
   },
-  "homepage": "https://github.com/apple-ouyang/orca-git-atlas#readme",
+  "homepage": "https://github.com/anindosarker/repo-atlas#readme",
   "bugs": {
-    "url": "https://github.com/apple-ouyang/orca-git-atlas/issues"
+    "url": "https://github.com/anindosarker/repo-atlas/issues"
   },
   "scripts": {
     "test": "node test/panel.smoke.mjs && node test/editor.smoke.mjs"

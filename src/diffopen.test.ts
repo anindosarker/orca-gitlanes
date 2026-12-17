@@ -43,7 +43,7 @@ test('opens a commit diff through a stub inside .git, and returns the commit det
     assert.deepEqual(await worker.request('scm.commitDiffOpen', { workspaceId: 'w1', hash, path: 'a/x.ts' }), { opened: true })
     const [open] = host.callsOf('editor.open') as { workspaceId: string; path: string }[]
     assert.equal(open.workspaceId, 'w1')
-    assert.equal(open.path, join('.git', 'orca-git-atlas', `x.ts @ ${hash.slice(0, 7)}.gitatlas`))
+    assert.equal(open.path, join('.git', 'repo-atlas', `x.ts @ ${hash.slice(0, 7)}.repoatlas`))
     assert.deepEqual(JSON.parse(readFileSync(join(dir, open.path), 'utf8')), { v: 1, workspaceId: 'w1', hash, path: 'a/x.ts' })
 
     // The stub lives where git never lists it, and the repo stays clean.
@@ -61,7 +61,7 @@ test('opens a commit diff through a stub inside .git, and returns the commit det
     // No path: the "all files" stub.
     await worker.request('scm.commitDiffOpen', { workspaceId: 'w1', hash })
     const all = (host.callsOf('editor.open') as { path: string }[])[3].path
-    assert.ok(all.endsWith(`all files @ ${hash.slice(0, 7)}.gitatlas`))
+    assert.ok(all.endsWith(`all files @ ${hash.slice(0, 7)}.repoatlas`))
     assert.equal(JSON.parse(readFileSync(join(dir, all), 'utf8')).path, null)
 
     await assert.rejects(worker.request('scm.commitDiffOpen', { workspaceId: 'w1', hash: '--output=x' }))
@@ -81,7 +81,7 @@ test('in a linked worktree, whose .git is a file, the stub goes in a folder git 
     const { worker, host } = await mount([{ id: 'wl', path: linked }])
     await worker.request('scm.commitDiffOpen', { workspaceId: 'wl', hash, path: 'a/x.ts' })
     const [open] = host.callsOf('editor.open') as { path: string }[]
-    assert.equal(open.path, join('.orca-git-atlas', `x.ts @ ${hash.slice(0, 7)}.gitatlas`))
+    assert.equal(open.path, join('.repo-atlas', `x.ts @ ${hash.slice(0, 7)}.repoatlas`))
     assert.ok(existsSync(join(linked, open.path)))
     // Excluded locally, so neither worktree sees an untracked folder.
     assert.equal(sh(linked, 'status', '--porcelain').trim(), '')
@@ -89,7 +89,7 @@ test('in a linked worktree, whose .git is a file, the stub goes in a folder git 
     // Opening again must not append the exclude rule twice.
     await worker.request('scm.commitDiffOpen', { workspaceId: 'wl', hash })
     const exclude = readFileSync(join(dir, '.git', 'info', 'exclude'), 'utf8')
-    assert.equal(exclude.split('\n').filter((l) => l === '/.orca-git-atlas/').length, 1)
+    assert.equal(exclude.split('\n').filter((l) => l === '/.repo-atlas/').length, 1)
     await worker.deactivate()
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -108,7 +108,7 @@ test('refuses a stub folder that a hostile checkout made a symlink, and never to
     mkdirSync(victim)
     writeFileSync(join(victim, 'precious.txt'), 'do not delete')
     utimesSync(join(victim, 'precious.txt'), WEEKS_AGO, WEEKS_AGO)
-    symlinkSync(victim, join(linked, '.orca-git-atlas'))
+    symlinkSync(victim, join(linked, '.repo-atlas'))
 
     const { worker, host } = await mount([{ id: 'wl', path: linked }])
     await assert.rejects(worker.request('scm.commitDiffOpen', { workspaceId: 'wl', hash, path: 'a/x.ts' }), /plain folder/)
@@ -124,24 +124,50 @@ test('refuses a stub folder that a hostile checkout made a symlink, and never to
 test('sweeps only its own old stubs, and writes around a link planted in a stub\'s place', async () => {
   const { root, dir, hash } = repo()
   try {
-    const stubs = join(dir, '.git', 'orca-git-atlas')
+    const stubs = join(dir, '.git', 'repo-atlas')
     mkdirSync(stubs, { recursive: true })
     const old = (name: string) => { writeFileSync(join(stubs, name), 'x'); utimesSync(join(stubs, name), WEEKS_AGO, WEEKS_AGO) }
-    old('stale @ 0000000.gitatlas')
+    old('stale @ 0000000.repoatlas')
     old('keep-me.txt')
     // A link where the stub for this exact commit and file would go: it must not be written through.
     const target = join(root, 'target.txt')
     writeFileSync(target, 'untouched')
-    symlinkSync(target, join(stubs, `x.ts @ ${hash.slice(0, 7)}.gitatlas`))
+    symlinkSync(target, join(stubs, `x.ts @ ${hash.slice(0, 7)}.repoatlas`))
 
     const { worker, host } = await mount([{ id: 'w1', path: dir }])
     await worker.request('scm.commitDiffOpen', { workspaceId: 'w1', hash, path: 'a/x.ts' })
     assert.equal(readFileSync(target, 'utf8'), 'untouched')
-    assert.ok(!existsSync(join(stubs, 'stale @ 0000000.gitatlas')), 'old stub swept')
+    assert.ok(!existsSync(join(stubs, 'stale @ 0000000.repoatlas')), 'old stub swept')
     assert.ok(existsSync(join(stubs, 'keep-me.txt')), 'a file that is not a stub is never swept')
     const [open] = host.callsOf('editor.open') as { path: string }[]
-    assert.ok(open.path.endsWith('(2).gitatlas'), 'skips the planted link and uses the next name: ' + open.path)
+    assert.ok(open.path.endsWith('(2).repoatlas'), 'skips the planted link and uses the next name: ' + open.path)
     assert.equal(JSON.parse(readFileSync(join(dir, open.path), 'utf8')).path, 'a/x.ts')
+    await worker.deactivate()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('leaves the old stubs of the catalog Git Atlas alone, also an old one in its own folder', async () => {
+  const { root, dir, hash } = repo()
+  try {
+    // The catalog plugin owns .git/orca-git-atlas and its .gitatlas files: never read, changed or deleted.
+    const catalog = join(dir, '.git', 'orca-git-atlas')
+    mkdirSync(catalog, { recursive: true })
+    writeFileSync(join(catalog, 'x.gitatlas'), 'catalog')
+    utimesSync(join(catalog, 'x.gitatlas'), WEEKS_AGO, WEEKS_AGO)
+    const own = join(dir, '.git', 'repo-atlas')
+    mkdirSync(own, { recursive: true })
+    writeFileSync(join(own, 'y.gitatlas'), 'x')
+    utimesSync(join(own, 'y.gitatlas'), WEEKS_AGO, WEEKS_AGO)
+
+    const { worker, host } = await mount([{ id: 'w1', path: dir }])
+    await worker.request('scm.commitDiffOpen', { workspaceId: 'w1', hash, path: 'a/x.ts' })
+    const [open] = host.callsOf('editor.open') as { path: string }[]
+    assert.equal(open.path, join('.git', 'repo-atlas', `x.ts @ ${hash.slice(0, 7)}.repoatlas`))
+    assert.equal(readFileSync(join(catalog, 'x.gitatlas'), 'utf8'), 'catalog')
+    assert.deepEqual(readdirSync(catalog), ['x.gitatlas'])
+    assert.ok(existsSync(join(own, 'y.gitatlas')), 'the sweep removes .repoatlas files only')
     await worker.deactivate()
   } finally {
     rmSync(root, { recursive: true, force: true })
