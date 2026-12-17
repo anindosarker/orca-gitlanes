@@ -252,3 +252,132 @@ test('the command openGraph opens the graph of the active repo', async () => {
     rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('a folder with an empty or broken .git is no repo, and a repo whose .git is gone is refused at once', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-nested-'))
+  try {
+    const ws = join(base, 'ws')
+    nestedRepo(ws, 'main')
+    nestedRepo(join(ws, 'sub'), 'trunk')
+    mkdirSync(join(ws, 'empty', '.git'), { recursive: true })
+    mkdirSync(join(ws, 'broken'))
+    writeFileSync(join(ws, 'broken', '.git'), `gitdir: ${join(base, 'missing')}\n`)
+    writeFileSync(join(ws, 'f.txt'), 'changed\n')
+    const worker = await mountWorker(main, { host: nestedHost([{ id: 'w1', path: ws }]) })
+
+    // git would run an empty `.git` folder as the repo above it: the scan leaves such folders out.
+    const listed = await worker.request('scm.repos', { workspaceId: 'w1' })
+    assert.deepEqual(listed.repos.map((r) => r.path), ['', 'sub'])
+    for (const id of ['w1::empty', 'w1::broken']) {
+      await assert.rejects(worker.request('scm.status', { workspaceId: id }), invalidParams)
+      await assert.rejects(worker.request('scm.stage', { workspaceId: id, paths: ['f.txt'] }), invalidParams)
+    }
+    assert.equal(sh(ws, 'diff', '--cached', '--name-only').trim(), '')
+
+    // Inside the 30 s of the cached scan, a repo whose `.git` was removed is no repo any more.
+    rmSync(join(ws, 'sub', '.git'), { recursive: true, force: true })
+    await assert.rejects(worker.request('scm.status', { workspaceId: 'w1::sub' }), invalidParams)
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('a repo id no scan can list is refused before any scan or git process', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-nested-'))
+  const trace = join(base, 'trace.log')
+  const before = process.env.GIT_TRACE
+  try {
+    const ws = join(base, 'ws')
+    const outside = join(base, 'outside')
+    nestedRepo(ws, 'main')
+    nestedRepo(outside, 'main')
+    mkdirSync(join(ws, 'node_modules', 'x'), { recursive: true })
+    const worker = await mountWorker(main, { host: nestedHost([{ id: 'w1', path: ws }]) })
+
+    // No scm.repos call first: any scan would start git, and the trace would show it.
+    process.env.GIT_TRACE = trace
+    const ids = [
+      'w1::../outside', `w1::${outside}`, 'w1::sub/../../outside', 'w1::./sub', 'w1::a//b', 'w1::a/', 'w1::.hidden',
+      'w1::node_modules/x', 'w1::a/b/c/d/e/f', 'w1::a\\b', 'w1::C:/x'
+    ]
+    for (const id of ids) {
+      await assert.rejects(worker.request('scm.status', { workspaceId: id }), invalidParams)
+    }
+    assert.equal(existsSync(trace) ? readFileSync(trace, 'utf8') : '', '')
+    delete process.env.GIT_TRACE
+    await worker.deactivate()
+  } finally {
+    if (before === undefined) delete process.env.GIT_TRACE
+    else process.env.GIT_TRACE = before
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('scm.repos reuses its scan for 30 s, scans again with rescan, and names a detached HEAD by its short id', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-nested-'))
+  try {
+    const ws = join(base, 'ws')
+    nestedRepo(ws, 'main')
+    nestedRepo(join(ws, 'sub'), 'trunk')
+    const worker = await mountWorker(main, { host: nestedHost([{ id: 'w1', path: ws }]) })
+    const paths = async (rescan?: boolean) =>
+      (await worker.request('scm.repos', { workspaceId: 'w1', ...(rescan ? { rescan } : {}) })).repos.map((r) => r.path)
+    assert.deepEqual(await paths(), ['', 'sub'])
+
+    nestedRepo(join(ws, 'later'), 'late')
+    assert.deepEqual(await paths(), ['', 'sub'])
+    assert.deepEqual(await paths(true), ['', 'later', 'sub'])
+
+    sh(join(ws, 'sub'), 'checkout', '-q', '--detach')
+    const short = sh(join(ws, 'sub'), 'rev-parse', '--short', 'HEAD').trim()
+    const { repos } = await worker.request('scm.repos', { workspaceId: 'w1' })
+    assert.equal(repos.find((r) => r.path === 'sub')?.branch, short)
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('scm.repos says truncated when the scan stops at 50 repos', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-nested-'))
+  try {
+    const ws = join(base, 'ws')
+    mkdirSync(ws)
+    for (let i = 0; i < 51; i++) {
+      const dir = join(ws, `r${String(i).padStart(2, '0')}`)
+      mkdirSync(dir)
+      sh(dir, 'init', '-q', '-b', 'main')
+    }
+    const worker = await mountWorker(main, { host: nestedHost([{ id: 'w1', path: ws }]) })
+    const listed = await worker.request('scm.repos', { workspaceId: 'w1', skip: [] })
+    assert.equal(listed.truncated, true)
+    assert.equal(listed.repos.length, 50)
+    assert.equal(listed.repos[0].path, 'r00')
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('the command openGraph falls back to the workspace folder when the active repo is gone', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-nested-'))
+  try {
+    const ws = join(base, 'ws')
+    nestedRepo(ws, 'main')
+    nestedRepo(join(ws, 'sub'), 'main')
+    const host = nestedHost([{ id: 'w1', path: ws }], { workspaceId: 'w1' })
+    const worker = await mountWorker(main, { host })
+    await worker.request('scm.repos', { workspaceId: 'w1', active: 'sub' })
+    rmSync(join(ws, 'sub'), { recursive: true, force: true })
+
+    await worker.command('openGraph')
+    const [call] = host.callsOf('editor.open') as { workspaceId: string; path: string }[]
+    assert.equal(call.workspaceId, 'w1')
+    assert.ok(!call.path.startsWith('sub/'), call.path)
+    assert.equal(JSON.parse(readFileSync(join(ws, call.path), 'utf8')).workspaceId, 'w1')
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})

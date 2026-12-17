@@ -13,7 +13,7 @@ export interface RepoLimits {
   readonly maxFolders: number
 }
 
-export const REPO_LIMITS: RepoLimits = { maxDepth: 5, maxRepos: 50, maxFolders: 3000 }
+const REPO_LIMITS: RepoLimits = { maxDepth: 5, maxRepos: 50, maxFolders: 3000 }
 
 export interface FoundRepos {
   /** Relative to the scanned folder, with `/`; `''` for the folder itself. The folder first, then by path. */
@@ -23,7 +23,7 @@ export interface FoundRepos {
 }
 
 /** True when `dir` is inside a Git work tree (as `git rev-parse` sees it). */
-export function insideWorkTree(dir: string): Promise<boolean> {
+function insideWorkTree(dir: string): Promise<boolean> {
   return new Promise((done) => {
     execFile(
       'git',
@@ -45,7 +45,7 @@ async function hasDotGit(dir: string): Promise<boolean> {
 }
 
 /** Orders by path segment, so `a/inner` stays right after `a`. */
-export function comparePaths(a: string, b: string): number {
+function comparePaths(a: string, b: string): number {
   const x = a.split('/')
   const y = b.split('/')
   for (let i = 0; i < Math.min(x.length, y.length); i++) {
@@ -106,6 +106,19 @@ export async function findRepos(root: string, limits: RepoLimits = REPO_LIMITS):
 /** The id of a repo: the workspace id for the workspace folder, `<workspaceId>::<path>` for a nested repo. */
 export function makeRepoId(workspaceId: string, path: string): string {
   return path ? `${workspaceId}::${path}` : workspaceId
+}
+
+/**
+ * True when `path` has the shape of a path the scan can list: relative, with `/`, at most `maxDepth` segments, and no
+ * segment that is empty, starts with `.` or is `node_modules`. A path that fails this can never be in a scan.
+ */
+export function isRepoPathShape(path: string): boolean {
+  if (typeof path !== 'string' || path === '' || path.includes('\\') || /^[A-Za-z]:/.test(path)) return false
+  const segments = path.split('/')
+  return (
+    segments.length <= REPO_LIMITS.maxDepth &&
+    segments.every((s) => s !== '' && !s.startsWith('.') && s !== 'node_modules')
+  )
 }
 
 /**
