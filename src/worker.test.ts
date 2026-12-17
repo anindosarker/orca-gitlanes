@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { layoutGraph } from './graph'
 import * as main from './worker'
 
 function sh(cwd: string, ...args: string[]): string {
@@ -683,5 +684,60 @@ test('the Commit Graph tab opens in a workspace folder with no Git repo', async 
     await worker.deactivate()
   } finally {
     rmSync(base, { recursive: true, force: true })
+  }
+})
+
+/** A repo of `count` commits on main, with a side branch merged back every 10 commits, made with one fast-import. */
+function bigRepo(dir: string, count: number) {
+  sh(dir, 'init', '-q', '-b', 'main')
+  let stream = ''
+  let made = 0
+  let tip = 0
+  const commit = (ref: string, from: number, merge = 0) => {
+    made++
+    const msg = `commit ${made}\n`
+    stream += `commit refs/heads/${ref}\nmark :${made}\ncommitter T <t@example.com> ${1700000000 + made} +0000\ndata ${msg.length}\n${msg}`
+    if (from) stream += `from :${from}\n`
+    if (merge) stream += `merge :${merge}\n`
+    stream += '\n'
+    return made
+  }
+  while (made < count) {
+    if (made % 10 === 5 && made + 2 <= count) {
+      const side = commit('side', tip)
+      tip = commit('main', tip, side)
+    } else tip = commit('main', tip)
+  }
+  execFileSync('git', ['fast-import', '--quiet'], { cwd: dir, input: stream })
+  sh(dir, 'checkout', '-q', '-f', 'main')
+}
+
+test('scm.log pages past its cap of 500: skip 500 and limit 120 give commits 501 to 620 in topo order, with the lanes of the whole list', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'scm-page-'))
+  try {
+    bigRepo(dir, 700)
+    const full = sh(dir, 'log', '--topo-order', '--all', '--format=%H %P').trim().split('\n').map((l) => {
+      const [hash, ...parents] = l.split(' ')
+      return { hash, parents }
+    })
+    assert.equal(full.length, 700)
+    const worker = await mountWorker(main, { host: activeHost(dir) })
+
+    const first = await worker.request('scm.log', { workspaceId: 'w1', limit: 600, skip: 0, all: true })
+    assert.equal(first.commits.length, 500)
+    const page = await worker.request('scm.log', { workspaceId: 'w1', limit: 120, skip: 500, all: true })
+    assert.deepEqual(page.commits.map((c) => c.hash), full.slice(500, 620).map((c) => c.hash))
+    assert.deepEqual(page.graph, layoutGraph(full.slice(0, 620)).slice(500))
+    const last = await worker.request('scm.log', { workspaceId: 'w1', limit: 120, skip: 620, all: true })
+    assert.deepEqual(last.commits.map((c) => c.hash), full.slice(620).map((c) => c.hash))
+
+    // The commit search pages past its cap of 200 the same way.
+    const hits = sh(dir, 'log', '--all', '--regexp-ignore-case', '--fixed-strings', '--grep=commit', '--format=%H').trim().split('\n')
+    const found = await worker.request('scm.searchCommits', { workspaceId: 'w1', query: 'commit', limit: 120, skip: 500 } as { workspaceId: string; query: string; limit: number })
+    assert.deepEqual(found.items.map((c) => c.hash), hits.slice(500, 620))
+    assert.equal(found.hasMore, true)
+    await worker.deactivate()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

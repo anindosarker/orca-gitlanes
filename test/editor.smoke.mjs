@@ -596,8 +596,9 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
       extra: {
         'scm.activeRepo': () => ({ workspaceId: 'w1', active: '', id: 'w1', repos: REPOS, truncated: false }),
         'scm.setActiveRepo': (i) => ({ workspaceId: 'w1', active: 'lib', id: i.workspaceId, repos: REPOS, truncated: false }),
-        'scm.log': answer((i) => { const commits = tab.history.slice(0, i.limit); return { commits, graph: commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 })) } }),
-        'scm.searchCommits': answer((i) => ({ items: tab.history.slice(0, i.limit), hasMore: tab.history.length > i.limit })),
+        'scm.log': answer((i) => { const s = i.skip || 0; const commits = tab.history.slice(s, s + Math.min(i.limit, 500)); return { commits, graph: commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 })) } }),
+        'scm.searchCommits': answer((i) => { const s = i.skip || 0, n = Math.min(i.limit, 200); return { items: tab.history.slice(s, s + n), hasMore: tab.history.length > s + n } }),
+        'scm.commitAction': () => ({}),
         'scm.branches': () => ({ branches: [{ name: 'main' }, { name: 'dev' }] }),
         'scm.refs': () => ({ remoteBranches: [], tags: [] })
       }
@@ -613,7 +614,12 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
       scrollTo: async (top) => { pane().scrollTop = top; pane().dispatchEvent(new t.w.Event('scroll')); await settle() },
       hold: () => { tab.gate = [] },
       release: async () => { const g = tab.gate || []; tab.gate = null; g.forEach((f) => f()); await settle() },
-      more: async () => { await t.click('[data-act="graphMore"]'); await settle() }
+      more: async () => { await t.click('[data-act="graphMore"]'); await settle() },
+      // Cherry-pick from the menu of a row: an action that reads the whole list again and keeps the place.
+      reload: async () => {
+        t.d.querySelector('.g-row').dispatchEvent(new t.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))
+        await t.click('#cmenu [data-gcm="cherry-pick"]'); await settle()
+      }
     })
   }
 
@@ -624,17 +630,17 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   t.pane().scrollTop = 280
   let n = t.lists().length
   await t.more()
-  check(t.lists().length === n + 1 && t.lists().at(-1)[1].limit === 240, 'a click on Load more commits asks scm.log with limit 240')
+  check(t.lists().length === n + 1 && t.lists().at(-1)[1].skip === 120 && t.lists().at(-1)[1].limit === 120, 'a click on Load more commits asks scm.log for the next page, skip 120 and limit 120')
   check(t.rows() === 240 && t.pane().scrollTop === 280, 'after Load more commits the list has 240 rows and stays at scrollTop 280: ' + t.pane().scrollTop)
   // One new commit above the row at the top of the view: the row stays at its place in the view.
   t.tab.history = [{ ...commitsOf(1, 'e')[0], subject: 'New' }, ...t.tab.history]
   t.pane().scrollTop = 280
-  await t.more()
+  await t.reload()
   check(t.pane().scrollTop === 308, 'with one new commit above the top row the list moves to scrollTop 308: ' + t.pane().scrollTop)
   // The row at the top of the view is gone (a rewritten history): the old scrollTop stays.
   t.tab.history = commitsOf(600, 'd')
   t.pane().scrollTop = 280
-  await t.more()
+  await t.reload()
   check(t.pane().scrollTop === 280 && t.d.querySelector('.g-row').dataset.hash === hex(0, 'd'), 'with the top row gone the list keeps scrollTop 280: ' + t.pane().scrollTop)
   // A click on a commit row keeps the place after its details have loaded.
   t.pane().scrollTop = 280
@@ -672,7 +678,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     t.pane().scrollTop = 280
     n = t.lists().length
     await t.more()
-    check(t.lists().length === n + 1 && t.lists().at(-1)[1].limit === 240 && t.pane().scrollTop === 280, `after ${name} a click on Load more commits keeps the place again: ` + t.pane().scrollTop)
+    check(t.lists().length === n + 1 && t.lists().at(-1)[1].skip === 120 && t.lists().at(-1)[1].limit === 120 && t.pane().scrollTop === 280, `after ${name} a click on Load more commits keeps the place again: ` + t.pane().scrollTop)
     t.w.close()
   }
 
@@ -684,7 +690,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(t.lists().length === n, 'a scroll to scrollTop 1000 of 3360 with a view of 600 asks nothing')
   t.hold()
   await t.scrollTo(2200)
-  check(t.lists().length === n + 1 && t.lists().at(-1)[0] === 'scm.log' && t.lists().at(-1)[1].limit === 240, 'a scroll to scrollTop 2200 asks scm.log one time with limit 240')
+  check(t.lists().length === n + 1 && t.lists().at(-1)[0] === 'scm.log' && t.lists().at(-1)[1].skip === 120 && t.lists().at(-1)[1].limit === 120, 'a scroll to scrollTop 2200 asks scm.log one time for skip 120 and limit 120')
   await t.scrollTo(2700)
   const lastRow = t.pane().lastElementChild
   check(t.lists().length === n + 1, 'a second scroll near the end while the load runs asks nothing')
@@ -695,7 +701,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(t.rows() === 240 && !t.d.querySelector('.g-loading') && t.d.querySelector('[data-act="graphMore"]') && t.pane().scrollTop === 2200, 'after the reply the list has 240 rows, the button is back and the list stays at scrollTop 2200: ' + t.pane().scrollTop)
   n = t.lists().length
   await t.more()
-  check(t.lists().length === n + 1 && t.lists().at(-1)[1].limit === 360 && t.rows() === 300, 'a click on Load more commits still loads the next 120 commits')
+  check(t.lists().length === n + 1 && t.lists().at(-1)[1].skip === 240 && t.lists().at(-1)[1].limit === 120 && t.rows() === 300, 'a click on Load more commits still loads the next 120 commits')
   check(!t.d.querySelector('[data-act="graphMore"]'), 'a reply with fewer commits than the limit leaves no Load more commits button')
   n = t.lists().length
   await t.scrollTo(28 * 300 - 600)
@@ -719,20 +725,58 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await t.settle()
   n = t.lists().length
   await t.scrollTo(2200)
-  check(t.lists().length === n + 1 && t.lists().at(-1)[0] === 'scm.searchCommits' && t.lists().at(-1)[1].limit === 240, 'a scroll near the end of search results asks scm.searchCommits with limit 240')
+  check(t.lists().length === n + 1 && t.lists().at(-1)[0] === 'scm.searchCommits' && t.lists().at(-1)[1].skip === 120 && t.lists().at(-1)[1].limit === 120, 'a scroll near the end of search results asks scm.searchCommits for skip 120 and limit 120')
   t.w.close()
 
   // A view higher than the list: the list grows with no scroll event.
   t = scrollTab({ clientHeight: 4000 })
   await t.openGraph()
-  const limits = t.lists().map(([, i]) => i.limit)
-  check(limits[0] === 120 && limits[1] === 240 && limits.filter((l) => l === 240).length === 1, 'a view higher than its list loads the next commits with no scroll event: ' + limits.join(','))
+  const skips = t.lists().map(([, i]) => i.skip)
+  check(skips[0] === 0 && skips[1] === 120 && skips.filter((l) => l === 120).length === 1, 'a view higher than its list loads the next commits with no scroll event: ' + skips.join(','))
   t.w.close()
 
   // A hidden pane (no height) never loads by itself.
   t = scrollTab({ clientHeight: 0 })
   await t.openGraph()
   check(t.lists().length === 1, 'a pane with no height loads nothing by itself')
+  t.w.close()
+
+  // Past 500 commits (scm.log caps one request at 500): each load asks for the next page with skip and appends it.
+  t = scrollTab({ size: 700 })
+  await t.openGraph()
+  for (let i = 0; i < 8 && t.d.querySelector('[data-act="graphMore"]'); i++) await t.scrollTo(28 * t.rows() - 600)
+  const pages = t.lists().map(([, i]) => [i.skip, i.limit])
+  check(JSON.stringify(pages) === '[[0,120],[120,120],[240,120],[360,120],[480,120],[600,120]]', 'scrolls past 500 ask scm.log one page of 120 at a time: ' + JSON.stringify(pages))
+  const shown = () => [...t.d.querySelectorAll('.g-row')].map((r) => r.dataset.hash)
+  check(shown().length === 700 && new Set(shown()).size === 700 && shown().every((h, i) => h === t.tab.history[i].hash), 'after loads past 500 the list holds all 700 commits, each once, in the order of the history: ' + shown().length)
+  // The page at skip 600 holds 100 commits for a limit of 120: the end of the history.
+  n = t.lists().length
+  await t.scrollTo(28 * 700 - 600)
+  await t.scrollTo(28 * 700 - 300)
+  check(t.lists().length === n && !t.d.querySelector('[data-act="graphMore"]') && !t.d.querySelector('.g-loading'), 'a page with fewer commits than asked ends the loads: a scroll to the end asks nothing')
+  // An action that reads the whole list again asks for it in pages of at most 500.
+  t.pane().scrollTop = 28 * 550
+  n = t.lists().length
+  await t.reload()
+  const reread = t.lists().slice(n).map(([, i]) => [i.skip, i.limit])
+  check(JSON.stringify(reread) === '[[0,500],[500,200]]' && shown().length === 700 && new Set(shown()).size === 700 && t.pane().scrollTop === 28 * 550, 'a reload of a list of 700 asks skip 0 limit 500, then skip 500 limit 200, and keeps the place: ' + JSON.stringify(reread))
+  // Refresh after loads past 500 starts at the top with the first page again.
+  n = t.lists().length
+  await t.click('[data-act="graphRefresh"]'); await t.settle()
+  const fresh = t.lists().slice(n)
+  check(fresh.length === 1 && fresh[0][1].skip === 0 && fresh[0][1].limit === 120 && t.rows() === 120 && t.pane().scrollTop === 0 && t.d.querySelector('.g-row').dataset.hash === t.tab.history[0].hash, 'a Refresh after loads past 500 asks skip 0 and limit 120 and shows the top of the list: ' + JSON.stringify(fresh.map(([, i]) => [i.skip, i.limit])))
+  t.w.close()
+
+  // Search results page past the search cap of 200 the same way.
+  t = scrollTab({ size: 700 })
+  await t.openGraph()
+  const sq = t.d.getElementById('graphQuery'); sq.value = 'Commit'; sq.dispatchEvent(new t.w.Event('input', { bubbles: true }))
+  sq.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  await t.settle()
+  n = t.lists().length
+  for (let i = 0; i < 3; i++) await t.scrollTo(28 * t.rows() - 600)
+  const sp = t.lists().slice(n).map(([c, i]) => c + ':' + i.skip)
+  check(sp.join(',') === 'scm.searchCommits:120,scm.searchCommits:240,scm.searchCommits:360' && shown().length === 480 && new Set(shown()).size === 480, 'search results past 200 load one page at a time with skip: ' + sp.join(','))
   t.w.close()
 }
 
