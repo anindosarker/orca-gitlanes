@@ -1,6 +1,7 @@
 // Runs the worker against a real throwaway Git repository, answering workspace.list with its path.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
@@ -53,5 +54,201 @@ test('stage, diff, commit, unstage and discard against a real repo', async () =>
     await worker.deactivate()
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// Nested repos: a workspace folder that holds other Git repos, each named by a repo id `<workspaceId>::<path>`.
+function nestedRepo(dir: string, branch: string): void {
+  mkdirSync(dir, { recursive: true })
+  sh(dir, 'init', '-q', '-b', branch)
+  sh(dir, 'config', 'user.email', 't@example.com')
+  sh(dir, 'config', 'user.name', 'T')
+  writeFileSync(join(dir, 'f.txt'), 'one\n')
+  sh(dir, 'add', 'f.txt')
+  sh(dir, 'commit', '-q', '-m', 'init')
+}
+
+function nestedHost(workspaces: { id: string; path: string }[], context?: { workspaceId: string }) {
+  return mockHost({
+    results: {
+      'workspace.list': {
+        workspaces: workspaces.map((w) => ({ ...w, kind: 'worktree', name: 'x', branch: 'main', hostId: null })),
+        truncated: false
+      },
+      'workspace.readContext': context ? { ...context, branch: 'main', displayName: 'Shown', terminals: [] } : null,
+      'editor.open': { opened: true }
+    }
+  })
+}
+
+const invalidParams = (e: unknown) => (e as { code?: string }).code === 'invalid_params'
+
+test('lists nested repos and works on one by its repo id', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-nested-'))
+  try {
+    const ws = join(base, 'ws')
+    const sub = join(ws, 'sub')
+    const outside = join(base, 'outside')
+    nestedRepo(ws, 'main')
+    nestedRepo(sub, 'trunk')
+    nestedRepo(outside, 'main')
+    mkdirSync(join(ws, 'not-a-repo'))
+    writeFileSync(join(ws, 'not-a-repo', 'n.txt'), 'n\n')
+    writeFileSync(join(sub, 'f.txt'), 'one\ntwo\n')
+    writeFileSync(join(sub, 'new.txt'), 'hello\n')
+    writeFileSync(join(outside, 'f.txt'), 'changed\n')
+
+    const host = nestedHost([{ id: 'w1', path: ws }])
+    const worker = await mountWorker(main, { host })
+
+    const listed = await worker.request('scm.repos', { workspaceId: 'w1' })
+    assert.equal(listed.truncated, false)
+    assert.equal(listed.repos.length, 2)
+    const [root, nested] = listed.repos
+    assert.deepEqual([root.id, root.path, root.name, root.isRoot, root.branch], ['w1', '', 'x', true, 'main'])
+    assert.equal(typeof root.changes, 'number')
+    assert.deepEqual(nested, { id: 'w1::sub', path: 'sub', name: 'sub', isRoot: false, branch: 'trunk', changes: 2 })
+
+    // Every request works on the repo its id names.
+    let status = await worker.request('scm.status', { workspaceId: 'w1::sub' })
+    assert.equal(status.branch, 'trunk')
+    assert.deepEqual(status.changes.map((e) => `${e.letter}:${e.path}`), ['M:f.txt', 'U:new.txt'])
+    await worker.request('scm.stage', { workspaceId: 'w1::sub', paths: ['f.txt', 'new.txt'] })
+    status = await worker.request('scm.commit', { workspaceId: 'w1::sub', message: 'in sub', amend: false })
+    assert.deepEqual(status.staged, [])
+    assert.equal(sh(sub, 'log', '-1', '--format=%s').trim(), 'in sub')
+    assert.equal(sh(ws, 'log', '-1', '--format=%s').trim(), 'init')
+    assert.equal(sh(ws, 'rev-list', '--count', 'HEAD').trim(), '1')
+
+    // A repo that is off is listed with no branch and no count.
+    const skipped = await worker.request('scm.repos', { workspaceId: 'w1', skip: ['sub'] })
+    assert.deepEqual(skipped.repos[1], { id: 'w1::sub', path: 'sub', name: 'sub', isRoot: false })
+
+    // A commit diff of the nested repo opens with the workspace's own id and a path inside the nested repo.
+    const hash = sh(sub, 'rev-parse', 'HEAD').trim()
+    await worker.request('scm.commitDiffOpen', { workspaceId: 'w1::sub', hash, path: 'f.txt' })
+    const [open] = host.callsOf('editor.open') as { workspaceId: string; path: string }[]
+    assert.equal(open.workspaceId, 'w1')
+    assert.ok(open.path.startsWith('sub/'), open.path)
+    assert.equal(JSON.parse(readFileSync(join(ws, open.path), 'utf8')).workspaceId, 'w1::sub')
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('refuses a repo id the scan did not find, and runs no git in it', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-nested-'))
+  const trace = join(base, 'trace.log')
+  const before = process.env.GIT_TRACE
+  try {
+    const ws = join(base, 'ws')
+    const outside = join(base, 'outside')
+    nestedRepo(ws, 'main')
+    nestedRepo(join(ws, 'sub'), 'main')
+    nestedRepo(outside, 'main')
+    mkdirSync(join(ws, 'not-a-repo'))
+    const worker = await mountWorker(main, { host: nestedHost([{ id: 'w1', path: ws }]) })
+    await worker.request('scm.repos', { workspaceId: 'w1' })
+
+    // Every git the worker starts from here on writes a line to the trace.
+    process.env.GIT_TRACE = trace
+    for (const id of ['w1::../outside', 'w1::not-a-repo', `w1::${outside}`, 'w1::sub/../../outside', 'nope::sub']) {
+      await assert.rejects(worker.request('scm.status', { workspaceId: id }), invalidParams)
+    }
+    const traced = existsSync(trace) ? readFileSync(trace, 'utf8') : ''
+    // The trace works (the fresh scan's own probe is in it), and no git ran in a refused repo.
+    assert.match(traced, /rev-parse/)
+    assert.ok(!/\bstatus\b/.test(traced), traced)
+    delete process.env.GIT_TRACE
+
+    // `scm.repos` takes a workspace's own id, never a nested one.
+    await assert.rejects(worker.request('scm.repos', { workspaceId: 'w1::sub' }), invalidParams)
+    await worker.deactivate()
+  } finally {
+    if (before === undefined) delete process.env.GIT_TRACE
+    else process.env.GIT_TRACE = before
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('a new worker accepts a nested id with no scm.repos call before it', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-nested-'))
+  try {
+    const ws = join(base, 'ws')
+    nestedRepo(ws, 'main')
+    nestedRepo(join(ws, 'sub'), 'trunk')
+    writeFileSync(join(ws, 'sub', 'f.txt'), 'changed\n')
+    const worker = await mountWorker(main, { host: nestedHost([{ id: 'w1', path: ws }]) })
+    const status = await worker.request('scm.status', { workspaceId: 'w1::sub' })
+    assert.equal(status.branch, 'trunk')
+    assert.deepEqual(status.changes.map((e) => e.path), ['f.txt'])
+
+    // A repo made after the last scan is found by the one fresh scan a missing id gets.
+    nestedRepo(join(ws, 'later'), 'late')
+    assert.equal((await worker.request('scm.status', { workspaceId: 'w1::later' })).branch, 'late')
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('scm.context: a folder that is no repo but holds one says rootIsRepo false; a plain folder is still null', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-nested-'))
+  try {
+    const holder = join(base, 'holder')
+    const plain = join(base, 'plain')
+    const repo = join(base, 'repo')
+    nestedRepo(join(holder, 'sub'), 'main')
+    mkdirSync(plain)
+    nestedRepo(repo, 'main')
+    const list = [{ id: 'wh', path: holder }, { id: 'wp', path: plain }, { id: 'wr', path: repo }]
+
+    let worker = await mountWorker(main, { host: nestedHost(list, { workspaceId: 'wh' }) })
+    assert.deepEqual(await worker.request('scm.context'), { workspaceId: 'wh', name: 'Shown', repo: 'x', rootIsRepo: false })
+    const listed = await worker.request('scm.repos', { workspaceId: 'wh' })
+    assert.deepEqual(listed.repos.map((r) => r.id), ['wh::sub'])
+    await worker.deactivate()
+
+    worker = await mountWorker(main, { host: nestedHost(list, { workspaceId: 'wp' }) })
+    assert.equal(await worker.request('scm.context'), null)
+    await worker.deactivate()
+
+    worker = await mountWorker(main, { host: nestedHost(list, { workspaceId: 'wr' }) })
+    assert.deepEqual(await worker.request('scm.context'), { workspaceId: 'wr', name: 'Shown', repo: 'x', rootIsRepo: true })
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('the command openGraph opens the graph of the active repo', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-nested-'))
+  try {
+    const ws = join(base, 'ws')
+    nestedRepo(ws, 'main')
+    nestedRepo(join(ws, 'sub'), 'main')
+    const host = nestedHost([{ id: 'w1', path: ws }], { workspaceId: 'w1' })
+    const worker = await mountWorker(main, { host })
+    const stubOf = (i: number) => {
+      const call = (host.callsOf('editor.open') as { workspaceId: string; path: string }[])[i]
+      return { call, stub: JSON.parse(readFileSync(join(ws, call.path), 'utf8')) }
+    }
+
+    // Before any scm.repos call: the workspace folder, as before.
+    await worker.command('openGraph')
+    let opened = stubOf(0)
+    assert.equal(opened.call.workspaceId, 'w1')
+    assert.equal(opened.stub.workspaceId, 'w1')
+
+    await worker.request('scm.repos', { workspaceId: 'w1', active: 'sub' })
+    await worker.command('openGraph')
+    opened = stubOf(1)
+    assert.equal(opened.call.workspaceId, 'w1')
+    assert.ok(opened.call.path.startsWith('sub/'), opened.call.path)
+    assert.deepEqual([opened.stub.workspaceId, opened.stub.kind, opened.stub.repoName], ['w1::sub', 'graph', 'sub'])
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
   }
 })
