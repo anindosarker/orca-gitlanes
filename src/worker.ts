@@ -2121,12 +2121,13 @@ export default function activate(orca: OrcaWorkerApi): void {
       revisions = ['HEAD', ...(upstream.code === 0 ? [upstream.stdout.trim()] : [])]
     }
     // An unborn branch has no commits: git exits 128, which is an empty history, not an error.
+    // A later page (`skip` > 0) reads the commits above it too, so its lanes are those of the whole list;
+    // only the page itself is returned, at most 500 commits.
     const out = await git(
       cwd,
       [
         'log',
-        `--max-count=${n}`,
-        `--skip=${s}`,
+        `--max-count=${s + n}`,
         `--format=${LOG_FORMAT}`,
         '--decorate=short',
         // Children before parents, which the lane layout depends on.
@@ -2136,8 +2137,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       ],
       [0, 128]
     )
-    const commits = out.code === 0 ? parseLog(out.stdout) : []
-    return { commits, graph: layoutGraph(commits) }
+    const listed = out.code === 0 ? parseLog(out.stdout) : []
+    return { commits: listed.slice(s), graph: layoutGraph(listed).slice(s) }
   })
 
   orca.panels.handle('scm.show', async ({ workspaceId, hash }) => {
@@ -2241,17 +2242,21 @@ export default function activate(orca: OrcaWorkerApi): void {
     })
   })
 
-  orca.panels.handle('scm.searchCommits', async ({ workspaceId, query, limit }) => {
+  orca.panels.handle('scm.searchCommits', async (input) => {
+    const { workspaceId, query, limit } = input
+    // `skip` pages past the cap of 200, as `scm.log` pages past its cap; the Commit Graph tab sends it.
+    const skip = Math.max(Math.trunc(Number((input as { skip?: unknown }).skip)) || 0, 0)
+    const paged = (args: string[]) => (skip ? [args[0], `--skip=${skip}`, ...args.slice(1)] : args)
     const cwd = await folder(workspaceId)
     const parsed = parseSearchQuery(query)
     if (!parsed.raw) return { items: [], hasMore: false }
     const cap = Math.min(200, Math.max(1, Math.floor(limit || 50)))
-    const args = buildSearchLogArgs(parsed, cap, HISTORY_FORMAT)
+    const args = paged(buildSearchLogArgs(parsed, cap, HISTORY_FORMAT))
     const out = await git(cwd, args, [0, 128])
     let items = out.code === 0 ? parseHistory(out.stdout) : []
     // If a single 7-40 hex token didn't resolve as a commit SHA, fall back to message search.
     if (!items.length && parsed.sha && !parsed.messages.length && !parsed.authors.length && !parsed.files.length && !parsed.changes.length) {
-      const fb = buildSearchLogArgs({ ...parsed, sha: null, messages: [parsed.sha] }, cap, HISTORY_FORMAT)
+      const fb = paged(buildSearchLogArgs({ ...parsed, sha: null, messages: [parsed.sha] }, cap, HISTORY_FORMAT))
       const out2 = await git(cwd, fb, [0, 128])
       if (out2.code === 0) items = parseHistory(out2.stdout)
     }

@@ -2012,16 +2012,21 @@ function keepGraphPlace(place) {
   const row = place.hash ? [...pane.querySelectorAll('.g-row')].find((r) => r.dataset.hash === place.hash) : null
   pane.scrollTop = row ? row.offsetTop - place.offset : place.top
 }
+// The worker caps one request (scm.log at 500 commits, scm.searchCommits at 200), so the list comes in pages:
+// a page asks with `skip` set to the commits before it and is appended. The worker lays out the lanes of a page
+// over the whole list above it.
+const GRAPH_PAGE = 120
+let graphLoadSeq = 0
 /** A load that shows another list (Refresh, a branch mode, a search, the refs filter, another repo, a new stub). */
 function graphFromTop() {
   state.graphToTop = true
-  state.graphLimit = 120
+  state.graphLimit = GRAPH_PAGE
 }
-/** Loads the next 120 commits, as the button "Load more commits" does. One load at a time. */
+/** Loads the next 120 commits as one page, as the button "Load more commits" does. One load at a time. */
 function loadMoreGraph() {
   if (state.graphLoading || !state.graphHasMore) return
-  state.graphLimit += 120
-  loadGraphData(state.token)
+  state.graphLimit += GRAPH_PAGE
+  loadGraphData(state.token, true)
 }
 /** Loads the next commits when the end of the list is one view height or less below the view. */
 function checkGraphEnd() {
@@ -2087,29 +2092,59 @@ if (orca.storage && typeof orca.storage.onDidChange === 'function') {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.graphRepo) recheckGraphRepo() })
 
-async function loadGraphData(token) {
+/** One page of the list: `{ commits, lanes, full }`, where `full` says the page holds all it asked for. */
+async function fetchGraphPage(skip, limit) {
+  const q = state.graphQuery.trim()
+  if (q) {
+    const res = await request('scm.searchCommits', { query: q, limit, skip })
+    const commits = res.items || []
+    return { commits, lanes: [], full: !!res.hasMore && commits.length >= limit }
+  }
+  const input = state.graphSelectedRefs.length
+    ? { limit, skip, all: false, refs: state.graphSelectedRefs }
+    : { limit, skip, all: state.graphAll }
+  const res = await request('scm.log', input)
+  const commits = res.commits || []
+  return { commits, lanes: res.graph || [], full: commits.length >= limit }
+}
+/** Adds a page to `list`, each commit once: a history that changed between two pages can repeat a commit. */
+function appendGraphPage(list, page) {
+  const held = new Set(list.commits.map((c) => c.hash))
+  page.commits.forEach((c, i) => {
+    if (held.has(c.hash)) return
+    held.add(c.hash)
+    list.commits.push(c)
+    list.lanes[list.commits.length - 1] = page.lanes[i]
+  })
+}
+
+/** Reads the list again, `graphLimit` commits in pages the worker allows; with `more`, only the next page, appended. */
+async function loadGraphData(token, more) {
   // A folder with no Git repo has no graph to read: the tab only says so.
   if (graphNoRepo()) { state.graphLoading = false; render(); return }
+  const seq = ++graphLoadSeq
   state.graphLoading = true
   render()
   try {
-    const q = state.graphQuery.trim()
-    if (q) {
-      const res = await request('scm.searchCommits', { query: q, limit: state.graphLimit })
-      if (token !== state.token) return
-      state.graphCommits = res.items || []
-      state.graphLanes = []
-      state.graphHasMore = !!res.hasMore
-    } else {
-      const logInput = state.graphSelectedRefs.length
-        ? { limit: state.graphLimit, all: false, refs: state.graphSelectedRefs }
-        : { limit: state.graphLimit, all: state.graphAll }
-      const res = await request('scm.log', logInput)
-      if (token !== state.token) return
-      state.graphCommits = res.commits || []
-      state.graphLanes = res.graph || []
-      state.graphHasMore = state.graphCommits.length >= state.graphLimit
+    const stale = () => token !== state.token || seq !== graphLoadSeq
+    const searching = !!state.graphQuery.trim()
+    const list = more
+      ? { commits: state.graphCommits.slice(), lanes: state.graphLanes.slice() }
+      : { commits: [], lanes: [] }
+    let full = true
+    while (full && list.commits.length < state.graphLimit) {
+      const limit = Math.min(state.graphLimit - list.commits.length, searching ? 200 : 500)
+      const page = await fetchGraphPage(list.commits.length, limit)
+      if (stale()) return
+      const before = list.commits.length
+      appendGraphPage(list, page)
+      // A page with fewer commits than asked is the end of the history; a page of only repeats ends the loads too.
+      full = page.full && list.commits.length > before
     }
+    state.graphCommits = list.commits
+    state.graphLanes = searching ? [] : list.lanes
+    state.graphHasMore = full
+    state.graphLimit = list.commits.length
     state.graphLoading = false
     if (!state.graphDetailsClosed && state.graphCommits.length && !state.graphCommits.some((c) => c.hash === state.graphSelected)) {
       // selectGraphCommit renders the list before its first await: that render shows the result of this load.
@@ -2123,6 +2158,7 @@ async function loadGraphData(token) {
     state.graphToTop = false
     checkGraphEnd()
   } catch (e) {
+    if (seq !== graphLoadSeq) return
     state.graphLoading = false
     if (token === state.token) { state.error = errText(e); render(); state.graphToTop = false }
   }
