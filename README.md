@@ -28,7 +28,7 @@ Repo Atlas works on every Git repository inside the workspace folder, like the R
 - The repository name in the Repositories row is a select of every repository the scan found: the workspace folder first, shown as `/`, then each nested repository with its name and its relative path. Open it with a click or from the keyboard (focus it, then an arrow key or `Enter`; arrows move, `Enter` picks, `Escape` closes). The one you pick is the active repository, and Source Control, Commits, the graph, search, stashes and worktrees work on it.
 - The full-width Commit Graph tab has the same select in its header, `Commit Graph · <repository>`. The two stay in sync: a pick in either one makes that repository active, and the sidebar and every open Commit Graph tab then show it. Repo Atlas keeps the active repository of each workspace across restarts of Orca.
 - A workspace with one repository shows the plain repository name, as before, with no select.
-- A diff, blame or file history tab keeps the repository it was opened for. The title of a Commit Graph tab keeps the name of the repository it was opened for, while its header shows the active one.
+- A diff, blame or file history tab keeps the repository it was opened for. A workspace has one Commit Graph tab, named after the workspace (`Commit Graph _ <workspace folder>`), and it shows the active repository.
 
 ## Install
 

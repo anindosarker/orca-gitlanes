@@ -1,7 +1,7 @@
 // Runs the worker against a real throwaway Git repository, answering workspace.list with its path.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
@@ -222,7 +222,7 @@ test('scm.context: a folder that is no repo but holds one says rootIsRepo false;
   }
 })
 
-test('the command openGraph opens the graph of the active repo', async () => {
+test('the command openGraph opens the one Commit Graph tab of the workspace, which shows the active repo', async () => {
   const base = mkdtempSync(join(tmpdir(), 'scm-nested-'))
   try {
     const ws = join(base, 'ws')
@@ -244,9 +244,9 @@ test('the command openGraph opens the graph of the active repo', async () => {
     await worker.request('scm.repos', { workspaceId: 'w1', active: 'sub' })
     await worker.command('openGraph')
     opened = stubOf(1)
-    assert.equal(opened.call.workspaceId, 'w1')
-    assert.ok(opened.call.path.startsWith('sub/'), opened.call.path)
-    assert.deepEqual([opened.stub.workspaceId, opened.stub.kind, opened.stub.repoName], ['w1::sub', 'graph', 'sub'])
+    assert.equal(opened.call.path, stubOf(0).call.path)
+    assert.deepEqual([opened.stub.workspaceId, opened.stub.kind, opened.stub.repoName], ['w1', 'graph', undefined])
+    assert.equal((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::sub')
     await worker.deactivate()
   } finally {
     rmSync(base, { recursive: true, force: true })
@@ -451,7 +451,8 @@ test('the stored active repo: set by scm.setActiveRepo, posted once per change, 
     assert.equal((await worker2.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::sub')
     await worker2.command('openGraph')
     const [call] = host2.callsOf('editor.open') as { workspaceId: string; path: string }[]
-    assert.ok(call!.path.startsWith('sub/'), call!.path)
+    assert.equal(JSON.parse(readFileSync(join(ws, call!.path), 'utf8')).workspaceId, 'w1')
+    assert.equal((await worker2.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::sub')
     assert.equal(worker2.posts.filter((p) => p.event === 'scm.activeRepoChanged').length, 0)
     await worker2.deactivate()
   } finally {
@@ -550,6 +551,71 @@ test('the workspace folder keeps its own config: its git commands carry no core.
     await worker.deactivate()
   } finally {
     process.env.PATH = path
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+// One Commit Graph tab per workspace: its stub is named after the workspace folder and holds the workspace's own id.
+const graphFiles = (dir: string) => readdirSync(dir).filter((f) => f.startsWith('Commit Graph'))
+
+test('scm.graphOpen for a nested repo opens the workspace tab and makes that repo active', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-graph-'))
+  try {
+    const ws = join(base, 'my-ws')
+    nestedRepo(ws, 'main')
+    nestedRepo(join(ws, 'sub'), 'trunk')
+    nestedRepo(join(ws, 'tmp', 'other'), 'main')
+    const host = activeHost(ws)
+    const worker = await mountWorker(main, { host })
+    await worker.request('scm.graphOpen', { workspaceId: 'w1::sub', all: true })
+    const [call] = host.callsOf('editor.open') as { workspaceId: string; path: string }[]
+    assert.equal(call!.workspaceId, 'w1')
+    assert.ok(call!.path.startsWith(join('.git', 'repo-atlas') + '/Commit Graph _ my-ws'), call!.path)
+    const stub = JSON.parse(readFileSync(join(ws, call!.path), 'utf8'))
+    assert.deepEqual([stub.workspaceId, stub.kind, stub.all, stub.repoName], ['w1', 'graph', true, undefined])
+    assert.equal((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::sub')
+
+    // Two repos, each with both branch modes: still one file, the mode asked last in it, the last repo active.
+    for (const id of ['w1', 'w1::sub', 'w1::tmp/other']) {
+      for (const all of [true, false]) await worker.request('scm.graphOpen', { workspaceId: id, all })
+    }
+    const dir = join(ws, '.git', 'repo-atlas')
+    assert.deepEqual(graphFiles(dir), ['Commit Graph _ my-ws.repoatlas'])
+    assert.equal(existsSync(join(ws, 'sub', '.git', 'repo-atlas')), false)
+    assert.equal(JSON.parse(readFileSync(join(dir, 'Commit Graph _ my-ws.repoatlas'), 'utf8')).all, false)
+    assert.equal(new Set((host.callsOf('editor.open') as { path: string }[]).map((c) => c.path)).size, 1)
+    assert.equal((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::tmp/other')
+
+    // The command opens that same file, and the active repo stays.
+    await worker.command('openGraph')
+    const last = (host.callsOf('editor.open') as { workspaceId: string; path: string }[]).at(-1)!
+    assert.deepEqual([last.workspaceId, last.path], ['w1', call!.path])
+    assert.deepEqual(graphFiles(dir), ['Commit Graph _ my-ws.repoatlas'])
+    assert.equal((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::tmp/other')
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('scm.graphOpen in a folder that is no repo writes the stub into .repo-atlas/ of the folder', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-graph-'))
+  try {
+    const plain = join(base, 'plain')
+    mkdirSync(plain)
+    nestedRepo(join(plain, 'only'), 'main')
+    const host = activeHost(plain)
+    const worker = await mountWorker(main, { host })
+    await worker.request('scm.graphOpen', { workspaceId: 'w1::only', all: true })
+    const [call] = host.callsOf('editor.open') as { workspaceId: string; path: string }[]
+    assert.equal(call!.workspaceId, 'w1')
+    assert.equal(call!.path, join('.repo-atlas', 'Commit Graph _ plain.repoatlas'))
+    assert.equal(JSON.parse(readFileSync(join(plain, call!.path), 'utf8')).workspaceId, 'w1')
+    // No exclude line: the folder has no Git config to write it to, and the nested repo gets none.
+    assert.equal(readFileSync(join(plain, 'only', '.git', 'info', 'exclude'), 'utf8').includes('repo-atlas'), false)
+    assert.equal((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::only')
+    await worker.deactivate()
+  } finally {
     rmSync(base, { recursive: true, force: true })
   }
 })
