@@ -1,5 +1,6 @@
-// The Source Control worker: answers the panel by running `git` in the workspace's folder.
-// It resolves the folder from the workspace id itself, so a panel can only reach workspaces Orca lists.
+// The Source Control worker: answers the panel by running `git` in the repo a repo id names.
+// A repo id is a workspace id Orca lists (its folder), or `<workspaceId>::<path>` for a nested repo that the last scan
+// of that workspace folder found, so a panel can only reach workspaces Orca lists and the repos inside them.
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
@@ -34,7 +35,7 @@ import {
 import { assertSafeCompareRef, buildSearchLogArgs, parseSearchQuery } from './search'
 import { FILE_HISTORY_FORMAT, parseFileHistory, parsePorcelainBlame } from './blame'
 import { buildRebaseTodo, parseReflog, REFLOG_FORMAT } from './rebase'
-import { findRepos, makeRepoId, parseRepoId } from './repos'
+import { findRepos, isRepoPathShape, makeRepoId, parseRepoId } from './repos'
 import type { RepoEntry } from './protocol'
 
 const MAX_DIFF_BYTES = 200_000
@@ -257,15 +258,33 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) 
   return out
 }
 
-/** The folder of a nested repo, or null when it is no longer a plain folder inside the workspace folder. */
+/**
+ * The folder of a nested repo, or null when it is no longer a plain folder inside the workspace folder, or its `.git`
+ * entry (a folder, or a file for a linked worktree or a submodule) is gone.
+ */
 function nestedFolder(root: string, rel: string): string | null {
   const dir = join(root, ...rel.split('/'))
   const st = lstatOrNull(dir)
   if (!st || st.isSymbolicLink() || !st.isDirectory()) return null
+  const dotGit = lstatOrNull(join(dir, '.git'))
+  if (!dotGit || !(dotGit.isDirectory() || dotGit.isFile())) return null
   try {
     return realpathSync(dir).startsWith(realpathSync(root) + sep) ? dir : null
   } catch {
     return null
+  }
+}
+
+/**
+ * True when `dir` is the top of its own Git work tree. An empty or broken `.git` folder makes git use the repo
+ * above it, so such a folder must never stand for a repo.
+ */
+async function ownWorkTree(dir: string): Promise<boolean> {
+  try {
+    const out = await git(dir, ['rev-parse', '--show-cdup'], [0])
+    return out.stdout.trim() === ''
+  } catch {
+    return false
   }
 }
 
@@ -276,36 +295,45 @@ export default function activate(orca: OrcaWorkerApi): void {
   type Scan = { root: string; at: number; paths: string[]; truncated: boolean }
   // The last scan of each workspace folder, and the scans running now, so two requests share one walk.
   const scans = new Map<string, Scan>()
-  const scanning = new Map<string, Promise<Scan>>()
+  const scanning = new Map<string, { started: number; job: Promise<Scan> }>()
   // The active repo of each workspace (its relative path), as the panel last named it in `scm.repos`.
   const activeRepo = new Map<string, string>()
 
-  async function scanOf(workspaceId: string, root: string, fresh: boolean): Promise<Scan> {
+  /**
+   * The repos of a workspace folder. With `since`, only a scan that started at or after that time is used (a running
+   * one is joined only then); without it, the last scan inside `SCAN_TTL_MS`.
+   */
+  async function scanOf(workspaceId: string, root: string, since?: number): Promise<Scan> {
     const cached = scans.get(workspaceId)
-    if (!fresh && cached && cached.root === root && Date.now() - cached.at < SCAN_TTL_MS) return cached
+    if (cached && cached.root === root && (since === undefined ? Date.now() - cached.at < SCAN_TTL_MS : cached.at >= since)) {
+      return cached
+    }
     const running = scanning.get(workspaceId)
     if (running) {
-      const scan = await running
-      if (scan.root === root) return scan
+      const scan = await running.job.catch(() => null)
+      if (scan && scan.root === root && (since === undefined || running.started >= since)) return scan
     }
     // Stamped with its start, so a repo made while a scan runs counts as newer than that scan.
     const started = Date.now()
     const job = findRepos(root)
-      .then(({ paths, truncated }) => {
-        const scan = { root, at: started, paths, truncated }
+      .then(async ({ paths, truncated }) => {
+        // A folder with a `.git` entry that is not its own work tree (an empty or broken `.git`) is left out.
+        const own = await mapLimit(paths, 8, async (p) => p === '' || ownWorkTree(join(root, ...p.split('/'))))
+        const scan = { root, at: started, paths: paths.filter((_, i) => own[i]), truncated }
         scans.set(workspaceId, scan)
         return scan
       })
       .finally(() => {
-        if (scanning.get(workspaceId) === job) scanning.delete(workspaceId)
+        if (scanning.get(workspaceId)?.job === job) scanning.delete(workspaceId)
       })
-    scanning.set(workspaceId, job)
+    scanning.set(workspaceId, { started, job })
     return job
   }
 
   /**
    * A repo id to its workspace and folder. The workspace id alone is the workspace folder; a nested id is accepted
-   * only when the last scan of that workspace found its path, after one fresh scan when it did not.
+   * only when the last scan of that workspace found its path, after one fresh scan when it did not. A path no scan can
+   * list (absolute, `..`, an empty or hidden segment, `node_modules`) is refused before any scan or git.
    */
   async function repoOf(id: string): Promise<{ workspaceId: string; rel: string; cwd: string }> {
     const { workspaces } = await orca.host.call('workspace.list')
@@ -313,9 +341,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     const ws = parsed && workspaces.find((w) => w.id === parsed.workspaceId)
     if (!parsed || !ws) throw coded('invalid_params', 'Unknown workspace.')
     if (!parsed.path) return { workspaceId: ws.id, rel: '', cwd: ws.path }
+    if (!isRepoPathShape(parsed.path)) throw coded('invalid_params', 'Unknown repository.')
     const asked = Date.now()
-    let scan = await scanOf(ws.id, ws.path, false)
-    if (!scan.paths.includes(parsed.path) && scan.at < asked) scan = await scanOf(ws.id, ws.path, true)
+    let scan = await scanOf(ws.id, ws.path)
+    if (!scan.paths.includes(parsed.path) && scan.at < asked) scan = await scanOf(ws.id, ws.path, asked)
     const cwd = scan.paths.includes(parsed.path) ? nestedFolder(ws.path, parsed.path) : null
     if (!cwd) throw coded('invalid_params', 'Unknown repository.')
     return { workspaceId: ws.id, rel: parsed.path, cwd }
@@ -414,15 +443,19 @@ export default function activate(orca: OrcaWorkerApi): void {
     const probe = await git(found.path, ['rev-parse', '--is-inside-work-tree'], [0, 128])
     const rootIsRepo = probe.code === 0
     // A folder that is no repo but holds repos still gets the panel, which then lists those repos.
-    if (!rootIsRepo && (await scanOf(found.id, found.path, false)).paths.length === 0) return null
+    if (!rootIsRepo && (await scanOf(found.id, found.path)).paths.length === 0) return null
     // The repository's own name (what VS Code's Repositories row shows), not the worktree's branch label.
     return { workspaceId: context.workspaceId, name: context.displayName, repo: found.project ?? found.name, rootIsRepo }
   })
 
-  /** A repo's branch (the short commit id when `HEAD` is detached) and its count of changed files. */
+  /**
+   * A repo's branch (the short commit id when `HEAD` is detached) and its count of changed files. It runs in every
+   * repo the scan found with no user action, so `core.fsmonitor` (a command a repo's own config can name) is off.
+   */
   async function repoSummary(cwd: string): Promise<{ branch?: string; changes?: number }> {
     try {
-      const st = parseStatus((await git(cwd, ['status', '--porcelain=v1', '-z', '-b', '--untracked-files=all'])).stdout)
+      const args = ['-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '-z', '-b', '--untracked-files=all']
+      const st = parseStatus((await git(cwd, args)).stdout)
       const files = new Set([...st.staged, ...st.changes, ...st.conflicts].map((e) => e.path))
       const branch = st.branch ?? (await git(cwd, ['rev-parse', '--short', 'HEAD'], [0, 128])).stdout.trim()
       return { ...(branch ? { branch } : {}), changes: files.size }
@@ -433,11 +466,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   orca.panels.handle('scm.repos', async ({ workspaceId, skip, active, rescan }) => {
+    const asked = Date.now()
     const { workspaces } = await orca.host.call('workspace.list')
     // Only a workspace's own id: a nested id names one repo, not the folder to scan.
     const ws = workspaces.find((w) => w.id === workspaceId)
     if (!ws) throw coded('invalid_params', 'Unknown workspace.')
-    const scan = await scanOf(ws.id, ws.path, rescan === true)
+    const scan = await scanOf(ws.id, ws.path, rescan === true ? asked : undefined)
     if (typeof active === 'string') {
       if (scan.paths.includes(active) || active === '') activeRepo.set(ws.id, active)
       else activeRepo.delete(ws.id)

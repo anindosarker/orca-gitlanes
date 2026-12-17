@@ -17,6 +17,16 @@ GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & C
 - **Stashes, Worktrees, Explorer & GitHub PRs**: Manage stashes, switch linked worktrees, browse branches/remotes/tags/contributors, and review or create GitHub pull requests without leaving Orca.
 - **Bilingual UI**: `uiLanguage` setting supports `auto` (follows Orca's locale), `en`, and `zh-CN`.
 
+## Nested repositories
+
+This is a fork of [apple-ouyang/orca-git-atlas](https://github.com/apple-ouyang/orca-git-atlas) that works on every Git repository inside the workspace folder, like the Repositories view of VS Code.
+
+- Git Atlas scans the workspace folder: the folder itself when it is a Git repository, then every folder with a `.git` entry (a folder, or a file for a linked worktree or a submodule) up to 5 levels down, also inside a repository it found.
+- The scan skips hidden folders (a name that starts with `.`), symlinked folders and `node_modules`, and lists at most 50 repositories.
+- The repository name in the Repositories row is a select of every repository the scan found: the workspace folder first, shown as `/`, then each nested repository with its name and its relative path. The one you pick is the active repository, and Source Control, Commits, the graph, search, stashes and worktrees work on it.
+- A workspace with one repository shows the plain repository name, as before.
+- A commit graph, diff or blame tab keeps the repository it was opened for, and the title of a commit graph tab holds that repository's name.
+
 ## Install
 
 In Orca, open **Settings → Plugins**, search for **Git Atlas**, and install it. Or run:
