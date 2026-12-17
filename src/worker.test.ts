@@ -381,3 +381,106 @@ test('the command openGraph falls back to the workspace folder when the active r
     rmSync(base, { recursive: true, force: true })
   }
 })
+
+// The active repo: one per workspace, stored by the worker, shared by the panel and every Commit Graph tab.
+function activeHost(ws: string, storage: Record<string, string> = {}) {
+  return mockHost({
+    storage,
+    results: {
+      'workspace.list': {
+        workspaces: [{ id: 'w1', kind: 'worktree', name: 'x', path: ws, branch: 'main', hostId: null }],
+        truncated: false
+      },
+      'workspace.readContext': { workspaceId: 'w1', branch: 'main', displayName: 'Shown', terminals: [] },
+      'editor.open': { opened: true }
+    }
+  })
+}
+
+test('the stored active repo: set by scm.setActiveRepo, posted once per change, kept across a restart', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-active-'))
+  try {
+    const ws = join(base, 'ws')
+    nestedRepo(ws, 'main')
+    nestedRepo(join(ws, 'sub'), 'trunk')
+    const host = activeHost(ws)
+    const worker = await mountWorker(main, { host })
+
+    // Nothing stored: the workspace folder is active.
+    let reply = await worker.request('scm.activeRepo', { workspaceId: 'w1' })
+    assert.deepEqual([reply.workspaceId, reply.active, reply.id, reply.truncated], ['w1', '', 'w1', false])
+    assert.deepEqual(reply.repos, [
+      { id: 'w1', path: '', name: 'x', isRoot: true },
+      { id: 'w1::sub', path: 'sub', name: 'sub', isRoot: false }
+    ])
+    assert.equal((await worker.request('scm.repos', { workspaceId: 'w1', summary: false })).active, '')
+
+    // A pick: stored, posted to the panel and every editor tab, and answered by every later read.
+    reply = await worker.request('scm.setActiveRepo', { workspaceId: 'w1::sub' })
+    assert.deepEqual([reply.active, reply.id], ['sub', 'w1::sub'])
+    const changes = () => worker.posts.filter((p) => p.event === 'scm.activeRepoChanged')
+    assert.deepEqual(changes().map((p) => p.payload), [{ workspaceId: 'w1', active: 'sub', id: 'w1::sub' }])
+    assert.equal(changes()[0]!.panel, undefined)
+    assert.equal(host.data().storage['active:w1'], 'sub')
+    // A Commit Graph tab asks with the repo id of its stub.
+    assert.equal((await worker.request('scm.activeRepo', { workspaceId: 'w1::sub' })).id, 'w1::sub')
+    const listed = await worker.request('scm.repos', { workspaceId: 'w1', summary: false })
+    assert.equal(listed.active, 'sub')
+    assert.equal(listed.repos[1]!.branch, undefined)
+
+    // The same pick again changes nothing and posts nothing.
+    await worker.request('scm.setActiveRepo', { workspaceId: 'w1::sub' })
+    assert.equal(changes().length, 1)
+
+    // A repo the scan did not find is refused, and the active repo stays.
+    await assert.rejects(worker.request('scm.setActiveRepo', { workspaceId: 'w1::nope' }), invalidParams)
+    await assert.rejects(worker.request('scm.setActiveRepo', { workspaceId: 'other' }), invalidParams)
+    assert.equal((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).active, 'sub')
+    assert.equal(changes().length, 1)
+
+    // Back to the workspace folder.
+    reply = await worker.request('scm.setActiveRepo', { workspaceId: 'w1' })
+    assert.deepEqual([reply.active, reply.id], ['', 'w1'])
+    assert.deepEqual(changes().at(-1)!.payload, { workspaceId: 'w1', active: '', id: 'w1' })
+    await worker.request('scm.setActiveRepo', { workspaceId: 'w1::sub' })
+    await worker.deactivate()
+
+    // A new worker on the same storage: the stored repo is still active, and the command openGraph opens it.
+    const host2 = activeHost(ws, { 'active:w1': 'sub' })
+    const worker2 = await mountWorker(main, { host: host2 })
+    assert.equal((await worker2.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::sub')
+    await worker2.command('openGraph')
+    const [call] = host2.callsOf('editor.open') as { workspaceId: string; path: string }[]
+    assert.ok(call!.path.startsWith('sub/'), call!.path)
+    assert.equal(worker2.posts.filter((p) => p.event === 'scm.activeRepoChanged').length, 0)
+    await worker2.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('the active repo falls back when the stored one is gone, and in a folder that is no repo it is the first repo', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-active-'))
+  try {
+    const ws = join(base, 'ws')
+    nestedRepo(ws, 'main')
+    const gone = await mountWorker(main, { host: activeHost(ws, { 'active:w1': 'gone/repo' }) })
+    const reply = await gone.request('scm.activeRepo', { workspaceId: 'w1' })
+    assert.deepEqual([reply.active, reply.id], ['', 'w1'])
+    await gone.deactivate()
+
+    const plain = join(base, 'plain')
+    mkdirSync(plain)
+    nestedRepo(join(plain, 'a'), 'main')
+    nestedRepo(join(plain, 'b'), 'main')
+    const worker = await mountWorker(main, { host: activeHost(plain) })
+    const first = await worker.request('scm.activeRepo', { workspaceId: 'w1' })
+    assert.deepEqual([first.active, first.id, first.repos.map((r) => r.path)], ['a', 'w1::a', ['a', 'b']])
+    // The workspace folder is no repo, so it cannot be made active.
+    await assert.rejects(worker.request('scm.setActiveRepo', { workspaceId: 'w1' }), invalidParams)
+    assert.equal((await worker.request('scm.setActiveRepo', { workspaceId: 'w1::b' })).id, 'w1::b')
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
