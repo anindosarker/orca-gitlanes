@@ -511,7 +511,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(t.d.querySelector('.note.err') !== null, 'and so is a non-numeric one')
 }
 
-// ---- Git Atlas: File Blame & File History view ----
+// ---- Repo Atlas: File Blame & File History view ----
 {
   const prevHash = 'b'.repeat(40)
   const t = mount({
@@ -544,7 +544,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(t.d.querySelector('.fh-item table.diff') !== null, 'clicking a file history entry expands its diff in place')
 }
 
-// ---- Git Atlas: Full-width Commit Graph view ----
+// ---- Repo Atlas: Full-width Commit Graph view ----
 {
   const t = mount({
     stubText: JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true, repoName: 'demo' }),
@@ -568,7 +568,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(t.d.querySelector('.gi-diff table.diff') !== null, 'selecting a commit auto-loads its first changed file diff beside the graph')
 }
 
-// ---- Git Atlas: Working-tree inline editing + auto-save (and read-only enforcement on staged/committed) ----
+// ---- Repo Atlas: Working-tree inline editing + auto-save (and read-only enforcement on staged/committed) ----
 {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   let disk = ['line1', 'line2', 'const price = 12', 'const extra = 1', 'line5'].join('\n') + '\n'
@@ -677,7 +677,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(commitFileOpen.calls.some(([n, i]) => n === 'scm.open' && i.path === 'src/a.ts') && !commitFileOpen.d.querySelector('#f0').classList.contains('collapsed'), 'clicking Open File on commit file header opens source without collapsing section')
 }
 
-// ---- Git Atlas P0/P1: context expand, change nav, syntax highlight, conflict resolver, file history compare/restore, graph refs/menu, interactive rebase ----
+// ---- Repo Atlas P0/P1: context expand, change nav, syntax highlight, conflict resolver, file history compare/restore, graph refs/menu, interactive rebase ----
 {
   // 1. Context expand, change jump, syntax highlighting, and per-block conflict resolver.
   let disk = ['top', '<<<<<<< HEAD', 'const a = 1', '=======', 'const a = 2', '>>>>>>> branch', 'bot'].join('\n') + '\n'

@@ -410,7 +410,7 @@ test('opens a stash in the commit viewer through a stub', async () => {
     const worker = await mountWorker(main, { host })
     await worker.request('scm.stashOpen', { workspaceId: 'w1', index: 0 })
     const [open] = host.callsOf('editor.open') as { path: string }[]
-    const stub = JSON.parse(readFileSync(join(dir, '.git', 'orca-git-atlas', open!.path.split('/').pop()!), 'utf8'))
+    const stub = JSON.parse(readFileSync(join(dir, '.git', 'repo-atlas', open!.path.split('/').pop()!), 'utf8'))
     assert.equal(stub.hash, sh(dir, 'rev-parse', 'stash@{0}').trim(), 'the stub names the stash commit')
     await assert.rejects(worker.request('scm.stashOpen', { workspaceId: 'w1', index: 7 }))
     await assert.rejects(worker.request('scm.stashOpen', { workspaceId: 'w1', index: -1 }))
@@ -458,7 +458,7 @@ test('renames a stash, copies its patch and compares it with HEAD and the workin
 
     await worker.request('scm.compareOpen', { ...w, from: 'HEAD', to: after[0].hash, fromLabel: 'HEAD', toLabel: 'stash@{0}' })
     const [open] = host.callsOf('editor.open') as { path: string }[]
-    const stub = JSON.parse(readFileSync(join(dir, '.git', 'orca-git-atlas', open!.path.split('/').pop()!), 'utf8'))
+    const stub = JSON.parse(readFileSync(join(dir, '.git', 'repo-atlas', open!.path.split('/').pop()!), 'utf8'))
     assert.deepEqual([stub.kind, stub.from, stub.to], ['compare', head, after[0].hash], 'HEAD is saved as a full hash')
     await assert.rejects(worker.request('scm.compareOpen', { ...w, from: '--output=x', fromLabel: 'a', toLabel: 'b' }))
     await assert.rejects(worker.request('scm.compareFiles', { ...w, from: 'HEAD' }))
