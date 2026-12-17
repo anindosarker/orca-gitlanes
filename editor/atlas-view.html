@@ -1535,7 +1535,9 @@ function graphRepoListHTML() {
 }
 
 function graphPageHTML() {
-  const repo = (state.stub && state.stub.repoName) || ''
+  // A stub of a workspace holds no repo name: the name is the one of the repo the tab shows.
+  const shown = ((state.graphRepo && state.graphRepo.repos) || []).find((r) => r.id === tabRepoId())
+  const repo = (shown && shown.name) || (state.stub && state.stub.repoName) || ''
   const refCnt = state.graphSelectedRefs.length
   // More than one repo: the repo name is a select; one repo: the plain name, as before.
   const repoHTML = graphRepos().length ? ' · ' + graphRepoPickHTML() : repo ? ' · ' + esc(repo) : ''

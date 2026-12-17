@@ -145,9 +145,12 @@ async function excludeLocally(cwd: string, pattern: string): Promise<void> {
  * Orca opens editors on files, so a commit diff or a pull request is a tiny JSON stub the Commit Diff /
  * Pull Request editor reads. In a normal checkout it goes inside `.git/` (never listed by git); in a linked
  * worktree, where `.git` is a file, it goes in an excluded folder. `label` names the file (and so the tab).
- * Returns the path relative to the worktree.
+ * With `replace`, the stub is written in place under its one name, never beside it as `<label> (2)`. A folder that
+ * is no Git repo (`inRepo: false`) gets the plain folder and no exclude line. Returns the path relative to `cwd`.
  */
-async function writeDiffStub(cwd: string, stub: Record<string, unknown>, label: string): Promise<string> {
+async function writeDiffStub(
+  cwd: string, stub: Record<string, unknown>, label: string, { replace = false, inRepo = true }: { replace?: boolean; inRepo?: boolean } = {}
+): Promise<string> {
   // A checkout is untrusted input: a repository can commit `.repo-atlas` as a symlink to anywhere. Every
   // step below uses lstat (never follows links) and the folder must resolve to inside this worktree.
   const dotGitStat = lstatOrNull(join(cwd, '.git'))
@@ -162,7 +165,7 @@ async function writeDiffStub(cwd: string, stub: Record<string, unknown>, label: 
   if (!realpathSync(dir).startsWith(realpathSync(cwd) + sep)) {
     throw new Error(`Refusing to use ${dirRel}: it points outside the worktree.`)
   }
-  if (!inGit) await excludeLocally(cwd, '/.repo-atlas/')
+  if (!inGit && inRepo) await excludeLocally(cwd, '/.repo-atlas/')
   // Only our own stubs are ever swept: regular files ending in .repoatlas, never links or anything else.
   for (const entry of readdirSync(dir)) {
     const file = join(dir, entry)
@@ -178,7 +181,7 @@ async function writeDiffStub(cwd: string, stub: Record<string, unknown>, label: 
     const st = lstatOrNull(file)
     // A link or odd entry in the way is skipped, never written through.
     if (st && (!st.isFile() || st.isSymbolicLink())) continue
-    if (!st || readFileSync(file, 'utf8') === body) {
+    if (!st || replace || readFileSync(file, 'utf8') === body) {
       writeFileSync(file, body)
       return join(dirRel, name)
     }
@@ -2292,11 +2295,28 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { opened: true as const }
   })
 
-  orca.panels.handle('scm.graphOpen', async ({ workspaceId, all }) => {
-    const cwd = await folder(workspaceId)
-    const repoName = basename(cwd) || 'repo'
-    const relative = await writeDiffStub(cwd, { workspaceId, kind: 'graph', all: all !== false, repoName }, `Commit Graph — ${repoName}`)
+  /**
+   * Opens the one Commit Graph tab of a workspace. Its stub is named after the workspace folder and holds the
+   * workspace's own id, so the tab title never names a repo: the tab shows the active repo. It is written in place,
+   * so the branch mode asked last is the one the tab shows.
+   */
+  async function openWorkspaceGraph(workspaceId: string, all: boolean): Promise<string> {
+    const { cwd: root } = await repoOf(workspaceId)
+    const name = basename(root) || 'workspace'
+    const { paths } = await scanOf(workspaceId, root)
+    if (!paths.length) throw coded('invalid_params', 'No Git repository in this workspace.')
+    const inRepo = paths.includes('')
+    const relative = await writeDiffStub(root, { workspaceId, kind: 'graph', all }, `Commit Graph — ${name}`, { replace: true, inRepo })
     await openInEditor(workspaceId, relative)
+    return name
+  }
+
+  orca.panels.handle('scm.graphOpen', async ({ workspaceId, all }) => {
+    // The repo the graph was asked for becomes the active repo of its workspace; the tab follows it.
+    const { workspaceId: ws, rel, cwd } = await repoOf(workspaceId)
+    // The workspace folder is a repo to pick only when the scan lists it.
+    if (rel || (await scanOf(ws, cwd)).paths.includes('')) await setActive(ws, rel)
+    await openWorkspaceGraph(ws, all !== false)
     return { opened: true as const }
   })
 
@@ -2432,20 +2452,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('openGraph', async () => {
     const ctx = await orca.host.call('workspace.readContext')
     if (!ctx?.workspaceId) return 'No Git workspace focused.'
-    // The stored active repo; the workspace folder before any, or when that repo is gone.
-    let repoId = makeRepoId(ctx.workspaceId, (await storedActive(ctx.workspaceId)) ?? '')
-    let cwd: string
-    try {
-      cwd = await folder(repoId)
-    } catch (error) {
-      if (repoId === ctx.workspaceId) throw error
-      repoId = ctx.workspaceId
-      cwd = await folder(repoId)
-    }
-    const repoName = basename(cwd) || 'repo'
-    const relative = await writeDiffStub(cwd, { workspaceId: repoId, kind: 'graph', all: true, repoName }, `Commit Graph — ${repoName}`)
-    await openInEditor(repoId, relative)
-    return `Opened Commit Graph for ${repoName}`
+    // The workspace's one tab; it shows the active repo, which stays as it is.
+    return `Opened Commit Graph for ${await openWorkspaceGraph(ctx.workspaceId, true)}`
   })
 
   orca.events.on('workspace.changed', (payload) => {

@@ -873,7 +873,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     const settle = async () => { for (let i = 0; i < 5; i++) await tick() }
     return {
       w, d, calls, worker, settle,
-      open: async () => { onDoc({ version: 1, readOnly: true, content: { kind: 'text', text: stubText } }); await settle() },
+      open: async (text = stubText) => { onDoc({ version: 1, readOnly: true, content: { kind: 'text', text } }); await settle() },
       post: async (event, payload) => { for (const fn of listeners[event] || []) fn(payload); await settle() },
       storageChanged: async (key) => { for (const fn of storageListeners) fn({ key }); await settle() },
       click: async (el) => { if (!el) { errors.push(label + ': missing element'); return } el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await settle() },
@@ -937,6 +937,31 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await t.storageChanged('active:w1')
   check(t.pick()?.textContent === 'orca' && t.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca', 'a change of the stored active repo switches the tab too')
   t.w.close()
+
+  // The one Commit Graph tab of a workspace: its stub holds the workspace's own id and no repo name.
+  const wsStub = (all) => JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all })
+  const g = repoTab({ stubText: wsStub(true), active: 'orca-plugin', label: 'workspace graph tab' })
+  await g.open()
+  check(g.pick()?.textContent === 'orca-plugin' && g.d.querySelector('.path-title')?.textContent === 'Commit Graph · orca-plugin', 'a workspace graph tab shows the active repo in its header: ' + g.d.querySelector('.path-title')?.textContent)
+  check(g.after(0, 'scm.log').at(-1)?.[1].workspaceId === 'w1::orca-plugin' && g.d.querySelector('.g-row')?.textContent.includes('In w1::orca-plugin'), 'a workspace graph tab shows the graph of the active repo')
+  n = g.calls.length
+  g.worker.active = 'tmp/orca'
+  await g.post('scm.activeRepoChanged', { workspaceId: 'w1', active: 'tmp/orca', id: 'w1::tmp/orca' })
+  check(g.pick()?.textContent === 'orca' && g.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca' && g.d.querySelector('.g-row')?.textContent.includes('In w1::tmp/orca'), 'after a change of the active repo the workspace graph tab shows the new repo')
+  check(g.after(0, 'scm.log').every(([, i]) => i.all === true) && g.d.querySelector('[data-act="graphScope"][data-all="1"]')?.classList.contains('on'), 'the tab shows all branches as its stub asks')
+  n = g.calls.length
+  await g.open(wsStub(false))
+  check(g.after(n, 'scm.log').at(-1)?.[1].all === false && g.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca' && g.d.querySelector('[data-act="graphScope"][data-all="0"]')?.classList.contains('on'), 'the tab asked for the current branch shows the current branch, of the active repo: ' + JSON.stringify(g.after(n, 'scm.log').at(-1)?.[1]))
+  g.w.close()
+  const g1 = repoTab({ stubText: wsStub(true), repos: [REPOS[0]], label: 'one repo workspace tab' })
+  await g1.open()
+  check(!g1.pick() && g1.d.querySelector('.path-title')?.textContent === 'Commit Graph · demo', 'a workspace graph tab with one repo names that repo with no select: ' + g1.d.querySelector('.path-title')?.textContent)
+  g1.w.close()
+  // A stub written before, with a nested id: the tab still shows its graph.
+  const old = repoTab({ stubText: graphStub('w1::tmp/orca', 'orca'), active: 'tmp/orca', label: 'nested graph stub tab' })
+  await old.open()
+  check(old.after(0, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca' && old.d.querySelectorAll('.g-row').length === 1 && old.pick()?.textContent === 'orca', 'a graph tab whose stub holds a nested id still shows its graph')
+  old.w.close()
 
   // One repo: the plain name, no select.
   const one = repoTab({ stubText: graphStub('w1', 'demo'), repos: [REPOS[0]], label: 'one repo tab' })

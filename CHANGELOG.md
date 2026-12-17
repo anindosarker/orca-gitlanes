@@ -9,6 +9,7 @@ All notable changes are listed here.
 
 ### Changed
 - **Renamed Repo Atlas**: the fork is now the plugin Repo Atlas, with the plugin id `repo-atlas`, so it runs beside the catalog plugin it was forked from. Its tabs are `.repoatlas` files in `.git/repo-atlas/` (`.repo-atlas/` in a linked worktree), which only Repo Atlas opens. A tab opened by the old build stays a tab of the catalog plugin: open it again from Repo Atlas. Settings and stored state start fresh under the new id.
+- **One Commit Graph Tab per Workspace**: the Commit Graph tab is named after the workspace (`Commit Graph _ <workspace folder>`), not a repository, so its title never names a repository it no longer shows. A workspace has one such tab: opening the graph for another repository or the other branch mode goes to that tab and makes that repository active. In a workspace folder that is no Git repository, the tab's file is kept in `.repo-atlas/`.
 
 ### Fixed
 - **No Command From a Nested Repository's Config**: every git command Repo Atlas runs in a nested repository (and the `gh` and `claude` tools it starts there) has `core.fsmonitor` off, so a cloned or unpacked repository cannot make Repo Atlas run the command its config names. The workspace folder you opened in Orca keeps its own config.
