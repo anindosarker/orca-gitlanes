@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { findRepos, makeRepoId, parseRepoId } from './repos'
+import { findRepos, isRepoPathShape, makeRepoId, parseRepoId } from './repos'
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 
@@ -103,4 +103,11 @@ test('makeRepoId names the workspace folder by the workspace id alone', () => {
   assert.equal(makeRepoId('w1', ''), 'w1')
   assert.equal(makeRepoId('w1', 'tmp/orca'), 'w1::tmp/orca')
   assert.deepEqual(parseRepoId(makeRepoId('w1', 'tmp/orca'), ['w1']), { workspaceId: 'w1', path: 'tmp/orca' })
+})
+
+test('isRepoPathShape accepts only paths a scan can list', () => {
+  for (const p of ['sub', 'a/b', 'tmp/orca', 'a/b/c/d/e']) assert.equal(isRepoPathShape(p), true, p)
+  for (const p of ['', '/abs', '../up', 'a/../b', './a', 'a//b', 'a/', '.hidden', 'a/.git', 'node_modules/x', 'a/b/c/d/e/f', 'a\\b', 'C:/x']) {
+    assert.equal(isRepoPathShape(p), false, p)
+  }
 })
