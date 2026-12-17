@@ -16,7 +16,7 @@ const diffText = [
   '\\ No newline at end of file'
 ].join('\n') + '\n'
 
-function mount({ stubText, path = null, files = [], diffs = {}, extra = {} }) {
+function mount({ stubText, path = null, files = [], diffs = {}, extra = {}, lang }) {
   const calls = []
   const vc = new VirtualConsole()
   vc.on('jsdomError', (e) => errors.push(String(e.detail || e.message)))
@@ -29,6 +29,7 @@ function mount({ stubText, path = null, files = [], diffs = {}, extra = {} }) {
       w.orca = {
         document: { onDidChange: (fn) => { onDoc = fn; return { dispose() {} } } },
         storage: { get: async () => null, set: async (k, v) => { calls.push(['storage.set', k, v]) } },
+        settings: lang ? { get: async (k) => (k === 'uiLanguage' ? lang : null) } : undefined,
         plugin: {
           request: async (name, input) => {
             if (input && JSON.stringify(input, (k, v) => (v === undefined ? '__undefined__' : v)).includes('__undefined__')) errors.push('FAILED: request ' + name + ' carries undefined, which Orca rejects')
@@ -566,6 +567,76 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await tick()
   check(t.d.querySelectorAll('.g-row').length === 1 && t.d.querySelector('.graph-inspector .gi-file') !== null, 'Full Commit Graph shows graph rows beside the commit inspector without replacing the graph')
   check(t.d.querySelector('.gi-diff table.diff') !== null, 'selecting a commit auto-loads its first changed file diff beside the graph')
+}
+
+// ---- Repo Atlas: the commit details pane of the Commit Graph closes with its button and with Escape ----
+{
+  const H2 = 'b'.repeat(40)
+  const graphStub = JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true, repoName: 'demo' })
+  const commits = [
+    { hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', refs: ['HEAD -> main'], parents: [H2], subject: 'Fix price' },
+    { hash: H2, short: 'bbbbbbb', author: 'Bob', date: '2 hours ago', refs: [], parents: [], subject: 'Add cart' }
+  ]
+  const graphTab = (lang) => mount({
+    files: [{ path: 'src/a.ts', status: 'M', added: 2, removed: 1 }], lang,
+    extra: {
+      'scm.log': () => ({ commits, graph: commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 })) }),
+      'scm.commitInfo': (i) => { const c = commits.find((x) => x.hash === i.hash); return { ...c, email: 'a@x.io', timestamp: 1700000000, message: c.subject } }
+    }
+  })
+  const t = graphTab()
+  await t.open(graphStub)
+  await tick()
+  const d = t.d
+  const css = d.querySelector('style').textContent
+  const closeBtns = () => d.querySelectorAll('.graph-inspector [data-act="graphCloseDetails"]')
+  const closed = () => !d.querySelector('.graph-inspector') && !d.querySelector('.g-row.sel') && d.querySelectorAll('.g-row').length === 2
+  const esc = async (el = d.body) => { el.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await tick(); await tick() }
+  check(d.querySelector('.g-row.sel')?.dataset.hash === HASH && d.querySelector('.graph-inspector .subject')?.textContent === 'Fix price', 'a new Commit Graph tab shows the pane with the first commit selected')
+  const b = closeBtns()[0]
+  check(closeBtns().length === 1 && b.textContent === '×' && b.title === 'Close details' && b.getAttribute('aria-label') === 'Close details', 'the pane of a selected commit has one close button × with the title and aria-label Close details')
+  await t.click('[data-act="graphCloseDetails"]')
+  check(closed(), 'a click on the close button removes the pane and the selected row, and the graph rows stay')
+  check(d.querySelector('.graph-split')?.classList.contains('details-closed'), 'with the pane closed .graph-split has the closed class')
+  check(/\.graph-split\.details-closed \{[^}]*grid-template-columns: 1fr;[^}]*grid-template-rows: 1fr;/.test(css) &&
+    /@media \(max-width: 820px\) \{[^@]*\.graph-split\.details-closed \{[^}]*grid-template-columns: 1fr;[^}]*grid-template-rows: 1fr;/.test(css), 'the closed state sets one column and one row, also at 820 px or less')
+  await t.click('[data-act="graphRefresh"]')
+  await tick()
+  check(closed(), 'with the pane closed a Refresh loads the graph again and keeps the pane closed')
+  await t.click('.g-row[data-hash="' + H2 + '"]')
+  await tick()
+  check(d.querySelector('.graph-inspector .subject')?.textContent === 'Add cart' && d.querySelector('.g-row.sel')?.dataset.hash === H2, 'with the pane closed a click on a row shows the pane with that commit')
+  await esc()
+  check(closed(), 'with the pane open and nothing else open Escape closes the pane')
+  await t.click('.g-row[data-hash="' + HASH + '"]')
+  await tick()
+  d.querySelector('.g-row').dispatchEvent(new t.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))
+  await tick()
+  check(d.getElementById('cmenu') !== null, 'a right click on a row opens the context menu')
+  await esc()
+  check(!d.getElementById('cmenu') && d.querySelector('.graph-inspector') !== null, 'Escape with the context menu open closes the menu and the pane stays open')
+  await esc()
+  check(!d.querySelector('.graph-inspector'), 'a second Escape closes the pane')
+  await t.click('.g-row[data-hash="' + HASH + '"]')
+  await tick()
+  const q = d.getElementById('graphQuery')
+  q.focus()
+  await esc(q)
+  check(d.querySelector('.graph-inspector') !== null, 'Escape in the search field leaves the pane open')
+  await t.click('[data-act="graphCloseDetails"]')
+  d.querySelector('.g-row').dispatchEvent(new t.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))
+  await tick()
+  await t.click('#cmenu [data-gcm="branch"]')
+  check(d.querySelector('.graph-inspector #graphPromptInput') !== null, 'with the pane closed the new-branch item shows the pane with the name prompt')
+  await t.click('[data-act="graphPromptCancel"]')
+  check(closed(), 'Cancel of the name prompt removes the pane again')
+  t.w.close()
+
+  const zh = graphTab('zh-CN')
+  await zh.open(graphStub)
+  await tick()
+  check(zh.d.querySelector('[data-act="graphCloseDetails"]')?.title === '关闭详情', 'with the UI language Chinese the close button title is 关闭详情')
+  zh.w.close()
 }
 
 // ---- Repo Atlas: Working-tree inline editing + auto-save (and read-only enforcement on staged/committed) ----
