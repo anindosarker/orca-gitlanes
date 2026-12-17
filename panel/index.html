@@ -611,12 +611,28 @@
   .row.file input.fsel { margin: 0 2px 0 0; flex: none; cursor: pointer; }
   .xrow.reflog .xmeta { gap: 4px; }
   .reflog-sel { font-family: var(--orca-font-mono, ui-monospace, monospace); font-size: 10.5px; color: var(--dim); padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; flex: none; }
+
+  /* Workspace Repositories: one row per Git repo of the workspace folder; the highlighted one is the active repo. */
+  .wsr { padding-left: 10px; cursor: pointer; gap: 6px; }
+  .wsr.cur { background: var(--hover); }
+  .wsr.off { opacity: .55; cursor: default; }
+  .wsr .wsr-check { margin: 0; flex: none; cursor: pointer; }
+  .wsr .wsr-check[disabled] { cursor: default; }
+  .wsr .wsr-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+  .wsr .wsr-path { color: var(--dim); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 10000 0; }
+  .wsr .wsr-branch { display: inline-flex; align-items: center; gap: 3px; color: var(--dim); font-size: 11.5px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+  .wsr .wsr-branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wsr .wsr-branch svg { width: 12px; height: 12px; }
+  .wsr .pill { flex: none; }
+  .sec-h .wsr-hidden { text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .sec-h .wsr-hidden.on { color: var(--orca-primary, #3794ff); opacity: 1; }
 </style>
 </head>
 <body>
 <div id="app">
   <!-- Repositories and Changes stay at the top; everything else is docked at the bottom of the panel. -->
   <div id="top">
+    <section id="wsrepos" class="hidden"></section>
     <div id="notices"></div>
     <section id="repos"></section>
     <section id="prbar"></section>
@@ -667,7 +683,11 @@ const state = {
   // Commit avatars: 'ask' (not decided yet) and 'no' show initials; 'yes' fetches pictures, cached per email.
   avatarPhotos: 'ask', avatarCache: {}, avatarLoading: false,
   // Pull requests: the current branch's PR (or whether one can be made), and the listed ones per filter.
-  prCurrent: null, prAt: 0, prFilter: 'mine', prList: { mine: null, review: null, all: null, closed: null }, prLimit: { mine: 10, review: 10, all: 10, closed: 10 }, prHasMore: {}, prListAt: 0, prLoading: false, prError: null, prProblem: null
+  prCurrent: null, prAt: 0, prFilter: 'mine', prList: { mine: null, review: null, all: null, closed: null }, prLimit: { mine: 10, review: 10, all: 10, closed: 10 }, prHasMore: {}, prListAt: 0, prLoading: false, prError: null, prProblem: null,
+  // Workspace Repositories: the Git repos of the workspace folder (`scm.repos`), the relative paths of those turned off,
+  // the relative path of the active repo ('' for the workspace folder), and the repo id the data on screen belongs to.
+  repos: null, reposAt: 0, reposTruncated: false, reposLoading: false, repoOff: [], repoActive: '', repoShowHidden: false,
+  repoChoiceFor: null, dataRepoId: null, repoGen: 0
 }
 const EXPLORE_REQUEST = { branches: 'scm.exploreBranches', remotes: 'scm.exploreRemotes', tags: 'scm.exploreTags', contributors: 'scm.exploreContributors', reflog: 'scm.reflog' }
 const WORKTREE_TTL = 15000
@@ -702,7 +722,12 @@ const UI_ZH = {
   'Nothing to commit': '无可提交更改', 'Enter a message': '请输入提交消息',
   'Commit staged changes': '提交已暂存更改', 'Commit all changes': '提交全部更改',
   'Publish this branch': '发布当前分支到远端', 'Sync with the remote': '与远端同步',
-  'Amend the last commit': '修订上一次提交', 'Resolve conflicts first': '请先解决合并冲突'
+  'Amend the last commit': '修订上一次提交', 'Resolve conflicts first': '请先解决合并冲突',
+  'Workspace Repositories': '工作区仓库', 'Show hidden': '显示隐藏的仓库', 'Rescan repositories': '重新扫描仓库',
+  'Hide this repository': '隐藏此仓库', 'Show this repository': '显示此仓库',
+  'The last repository that is on': '至少保留一个仓库', 'Make this the active repository': '设为当前仓库',
+  'uncommitted changes': '个未提交的更改',
+  'More than 50 repositories: not all are listed.': '超过 50 个仓库：未全部列出。'
 }
 const L = (en) => (state.lang === 'zh' && UI_ZH[en]) ? UI_ZH[en] : en
 function resolvePanelLang(setting) {
@@ -777,7 +802,109 @@ const baseName = (p) => p.split('/').pop()
 const dirName = (p) => { const b = baseName(p); return p.slice(0, p.length - b.length).replace(/\/$/, '') }
 
 function req(name, input) {
-  return orca.plugin.request(name, Object.assign({ workspaceId: state.ws && state.ws.workspaceId }, input || {}))
+  return orca.plugin.request(name, Object.assign({ workspaceId: activeRepoId() }, input || {}))
+}
+
+/* ---------- workspace repositories ----------
+   The worker lists every Git repo of the workspace folder (`scm.repos`); one is the active repo, and every request of
+   the panel carries its id: the workspace id for the workspace folder, `<workspaceId>::<relative path>` for a nested
+   repo. With one repo found, the panel looks and works as before. */
+const REPOS_KEY = 'repos:'
+const REPOS_TTL = 15000
+let reposSeq = 0, reposPending = null
+const repoIsOff = (path) => state.repoOff.includes(path)
+const reposOn = () => (state.repos || []).filter((r) => !repoIsOff(r.path))
+/** The repo the panel works on, or null when it works on the workspace folder the plain way (one repo, or no list). */
+function activeRepoEntry() {
+  const list = state.repos || []
+  if (!state.ws || !list.length) return null
+  // One repo: the workspace folder when it is a repo (the plain id), or the one nested repo a non-repo folder holds.
+  if (list.length === 1) return list[0].isRoot ? null : list[0]
+  return reposOn().find((r) => r.path === state.repoActive) || null
+}
+function activeRepoId() {
+  // `null`, never `undefined`, with no workspace: Orca rejects a request that holds `undefined`.
+  if (!state.ws) return null
+  const e = activeRepoEntry()
+  return e ? e.id : state.ws.workspaceId
+}
+/** Whether there is a repo to work on: a workspace folder that is no repo needs a nested repo that is on. */
+function hasRepoToShow() { return !!state.ws && (state.ws.rootIsRepo !== false || !!activeRepoEntry()) }
+/** Takes a `scm.repos` reply: drops stored paths the scan no longer finds, keeps one repo on, and picks the active one. */
+function applyRepos(reply) {
+  if (!reply || !Array.isArray(reply.repos)) { if (!state.repos) { state.repos = []; state.reposTruncated = false } return }
+  state.repos = reply.repos.filter((r) => r && typeof r.id === 'string' && typeof r.path === 'string')
+  state.reposTruncated = !!reply.truncated
+  const paths = new Set(state.repos.map((r) => r.path))
+  // A truncated list may leave out a repo that is still there, so its stored choice is kept.
+  if (!state.reposTruncated) state.repoOff = state.repoOff.filter((p) => paths.has(p))
+  if (state.repos.length && !reposOn().length) state.repoOff = state.repoOff.filter((p) => p !== state.repos[0].path)
+  const on = reposOn()
+  if (on.length && !on.some((r) => r.path === state.repoActive)) state.repoActive = on[0].path
+}
+/** Asks the worker for the repos. `force` asks again even while a call is out; `rescan` makes the worker scan again. */
+function loadRepos(opts = {}) {
+  const ws = state.ws
+  if (!ws) return Promise.resolve()
+  if (reposPending && !opts.force && !opts.rescan) return reposPending
+  const seq = ++reposSeq
+  const input = { workspaceId: ws.workspaceId, skip: state.repoOff.slice(), active: state.repoActive }
+  if (opts.rescan) { input.rescan = true; state.reposLoading = true }
+  const p = Promise.resolve().then(() => orca.plugin.request('scm.repos', input)).then((r) => r, () => null).then((reply) => {
+    if (seq !== reposSeq || !state.ws || state.ws.workspaceId !== ws.workspaceId) return
+    state.reposAt = Date.now()
+    applyRepos(reply)
+  }).finally(() => { if (seq === reposSeq) { reposPending = null; state.reposLoading = false } })
+  reposPending = p
+  return p
+}
+/** After a list of repos came in outside `refresh()`: a new active repo is loaded, anything else is only drawn. */
+function afterRepos() {
+  if (state.dataRepoId != null && state.dataRepoId !== activeRepoId()) refresh()
+  else { render(); saveSnapshot() }
+}
+/** Reads the stored choice (which repos are off, which is active) of a workspace, once, before its first `scm.repos`. */
+async function loadRepoChoice(workspaceId) {
+  let saved = null
+  try { saved = await orca.storage.get(REPOS_KEY + workspaceId) } catch (e) { /* no choice stored: every repo is on */ }
+  if (!state.ws || state.ws.workspaceId !== workspaceId) return
+  state.repoChoiceFor = workspaceId
+  if (saved && typeof saved === 'object' && saved.v === 1) {
+    state.repoOff = Array.isArray(saved.off) ? saved.off.filter((p) => typeof p === 'string') : []
+    state.repoActive = typeof saved.active === 'string' ? saved.active : ''
+  }
+}
+function saveRepoChoice() {
+  if (!state.ws) return
+  try { Promise.resolve(orca.storage.set(REPOS_KEY + state.ws.workspaceId, { v: 1, off: state.repoOff.slice(), active: state.repoActive })).catch(() => {}) } catch (e) { /* a convenience */ }
+}
+/** Forgets the repos of the last workspace, when the focus moves to another one. */
+function resetRepos() {
+  reposSeq++; reposPending = null
+  Object.assign(state, { repos: null, reposAt: 0, reposTruncated: false, reposLoading: false, repoOff: [], repoActive: '', repoShowHidden: false, repoChoiceFor: null, dataRepoId: null })
+  state.repoGen++
+}
+/** The data on screen belongs to another repo: it is dropped, and the commit box shows the draft of the active repo. */
+function dropRepoData() {
+  state.repoGen++
+  resetData()
+  state.dataRepoId = null
+  state.selectedFiles = {}; state.lastSelectedKey = null; state.pending = null
+  state.wtAt = 0; state.prAt = 0; state.prListAt = 0
+  state.loaded = false
+  const ta = $('msg')
+  if (ta) { ta.value = ''; autoGrow(ta) }
+  void loadDraft()
+}
+/** Puts the stored draft of the active repo in the commit box. */
+async function loadDraft() {
+  const id = activeRepoId()
+  if (!id) return
+  try {
+    const saved = await orca.storage.get(WS_KEY + id)
+    const ta = $('msg')
+    if (activeRepoId() === id && typeof saved === 'string' && ta) { ta.value = saved; autoGrow(ta); render() }
+  } catch (e) { /* the draft is a convenience; a storage failure must not block the panel */ }
 }
 function fail(e) { state.error = (e && e.message) || String(e); render() }
 
@@ -807,21 +934,37 @@ const historyQuery = () => {
   if (state.hideMerges) q.hideMerges = true
   return q
 }
-async function refresh() {
+/** `opts.repos`: read the list of repos now (on `scm.refresh`), not only every REPOS_TTL ms. */
+async function refresh(opts = {}) {
+  let gen = state.repoGen
   try {
     const ws = await orca.plugin.request('scm.context')
     // A snapshot of another workspace may have been drawn already; drop it rather than show the wrong repository.
-    if (state.ws && ws && state.ws.workspaceId !== ws.workspaceId) resetData()
+    if (state.ws && ws && state.ws.workspaceId !== ws.workspaceId) { resetData(); resetRepos() }
     state.ws = ws
     if (!ws) { state.status = null; return }
-    applyStatus(await req('scm.status'), true)
+    // The stored choice comes before the first list, so the repos that are off are never scanned for their status.
+    if (state.repoChoiceFor !== ws.workspaceId) await loadRepoChoice(ws.workspaceId)
+    if (!state.reposAt || opts.repos) await loadRepos({ force: !!opts.repos })
+    else if (Date.now() - state.reposAt > REPOS_TTL) void loadRepos().then(afterRepos)
+    const id = activeRepoId()
+    // The data on screen (a snapshot, or the last repo) belongs to another repo: drop it rather than show the wrong one.
+    if (state.dataRepoId != null && state.dataRepoId !== id) dropRepoData()
+    gen = state.repoGen
+    if (!hasRepoToShow()) { state.status = null; return }
+    const next = await req('scm.status')
+    // Another repo became active while this one was asked: its own refresh draws it.
+    if (gen !== state.repoGen) return
+    applyStatus(next, true)
+    state.dataRepoId = id
     // The first paint needs only the status; the rest fills in as it arrives.
     state.loaded = true; render()
     await loadExtras()
-  } catch (e) { state.error = (e && e.message) || String(e) } finally { state.loaded = true; render(); saveSnapshot() }
+  } catch (e) { if (gen === state.repoGen) state.error = (e && e.message) || String(e) } finally { if (gen === state.repoGen) state.loaded = true; render(); saveSnapshot() }
 }
 
 async function loadExtras() {
+  const gen = state.repoGen
   // The Commits section is only fetched while it is open; its repo walk is not free on a big history.
   // Each worktree costs a `git status`, so they are re-read on a timer (and after any action), not every poll.
   const worktreesDue = Date.now() - state.wtAt > WORKTREE_TTL
@@ -835,11 +978,11 @@ async function loadExtras() {
   // GitHub answers (a network round trip) arrive on their own: a slow `gh` must never keep the panel waiting.
   if (prCurrentDue && !state.prCurrentPending) {
     state.prCurrentPending = true
-    req('scm.prCurrent').catch(() => null).then((v) => { state.prCurrent = v; state.prAt = Date.now() }).finally(() => { state.prCurrentPending = false; render(); saveSnapshot() })
+    req('scm.prCurrent').catch(() => null).then((v) => { if (gen !== state.repoGen) return; state.prCurrent = v; state.prAt = Date.now() }).finally(() => { state.prCurrentPending = false; render(); saveSnapshot() })
   }
   if (prListDue && !state.prListPending) {
     state.prListPending = true
-    req('scm.prList', { filter, limit: state.prLimit[filter] }).then((v) => { state.prListAt = Date.now(); state.prError = null; state.prProblem = v.problem || null; state.prList[filter] = v.prs; state.prHasMore[filter] = v.hasMore }, (e) => { state.prListAt = Date.now(); state.prError = (e && e.message) || String(e) })
+    req('scm.prList', { filter, limit: state.prLimit[filter] }).then((v) => { if (gen !== state.repoGen) return; state.prListAt = Date.now(); state.prError = null; state.prProblem = v.problem || null; state.prList[filter] = v.prs; state.prHasMore[filter] = v.hasMore }, (e) => { if (gen !== state.repoGen) return; state.prListAt = Date.now(); state.prError = (e && e.message) || String(e) })
       .finally(() => { state.prListPending = false; render(); saveSnapshot() })
   }
   const [branches, log, stashes, history, worktrees, explore] = await Promise.all([
@@ -850,6 +993,8 @@ async function loadExtras() {
     worktreesDue ? req('scm.worktrees') : null,
     exploring ? req(EXPLORE_REQUEST[exploreTab]) : null
   ])
+  // Another repo became active meanwhile: these answers are of the old one.
+  if (gen !== state.repoGen) return
   if (history) { state.history = history; void loadAvatars() }
   if (explore) state.explorerData[exploreTab] = explore[exploreTab]
   if (worktrees) { state.worktrees = worktrees.worktrees; state.wtAt = Date.now() }
@@ -877,7 +1022,9 @@ function saveSnapshotNow() {
     for (const k of SNAP_DATA) data[k] = state[k]
     for (const k of SNAP_UI) ui[k] = state[k]
     const msg = $('msg')
-    localStorage.setItem(SNAP_KEY, JSON.stringify({ v: 1, at: Date.now(), data, ui, msg: msg ? msg.value : '', top: $('top').scrollTop, bottom: $('bottom').scrollTop }))
+    // The id of the repo the data is of: a panel that starts on another active repo drops the snapshot.
+    const repo = { id: state.dataRepoId || activeRepoId(), repos: state.repos, truncated: state.reposTruncated, off: state.repoOff, active: state.repoActive }
+    localStorage.setItem(SNAP_KEY, JSON.stringify({ v: 1, at: Date.now(), data, ui, repo, msg: msg ? msg.value : '', top: $('top').scrollTop, bottom: $('bottom').scrollTop }))
   } catch (e) { /* storage full or blocked: the panel just starts cold */ }
 }
 function saveSnapshot() { clearTimeout(snapTimer); snapTimer = setTimeout(saveSnapshotNow, 400) }
@@ -891,6 +1038,13 @@ function hydrate() {
     const snap = JSON.parse(localStorage.getItem(SNAP_KEY) || 'null')
     if (!snap || snap.v !== 1 || !snap.data || !snap.data.status || !snap.data.ws) return null
     Object.assign(state, snap.data)
+    const repo = snap.repo
+    if (repo && typeof repo === 'object') {
+      if (Array.isArray(repo.repos)) { state.repos = repo.repos; state.reposTruncated = !!repo.truncated }
+      if (Array.isArray(repo.off)) state.repoOff = repo.off.filter((p) => typeof p === 'string')
+      if (typeof repo.active === 'string') state.repoActive = repo.active
+    }
+    state.dataRepoId = repo && typeof repo.id === 'string' ? repo.id : snap.data.ws.workspaceId
     for (const k of SNAP_UI) if (snap.ui && snap.ui[k] !== undefined) state[k] = k === 'collapsed' ? Object.assign({}, state.collapsed, snap.ui[k]) : snap.ui[k]
     state.loaded = true
     return snap
@@ -942,6 +1096,8 @@ function render() {
   const anyBottomOpen = BOTTOM_SECTIONS.some((k) => !state.collapsed[k])
   $('app').classList.toggle('bottom-collapsed', !anyBottomOpen)
   $('app').style.setProperty('--bottom-h', clampBottomHeight(state.bottomHeight) + 'px')
+  // Drawn before the loading check: the list stays up while the data of a newly active repo loads.
+  renderWsRepos()
   if (!state.loaded) { setHTML($('notices'), skPanel()); return }
   if (!state.ws || !s) {
     $('empty').textContent = state.lang === 'zh' ? '当前打开的文件夹不是 Git 仓库。' : "The folder currently open doesn't have a Git repository."
@@ -1003,6 +1159,39 @@ function secHeader(key, title, tools) {
     `<span class="tools">${tools || ''}</span></div>`
 }
 
+/** Workspace Repositories: one row per repo of the workspace folder, shown only when the scan found more than one. */
+function renderWsRepos() {
+  const host = $('wsrepos')
+  const list = (state.ws && state.repos) || []
+  const show = list.length > 1
+  host.classList.toggle('hidden', !show)
+  if (!show) { setHTML(host, ''); return }
+  const onCount = reposOn().length
+  const hidden = list.length - onCount
+  if (!hidden) state.repoShowHidden = false
+  const tools = (hidden ? `<button class="ibtn txtbtn wsr-hidden ${state.repoShowHidden ? 'on' : ''}" aria-pressed="${state.repoShowHidden}" data-act="showHiddenRepos">${esc(L('Show hidden'))} (${hidden})</button>` : '') +
+    `<button class="ibtn ${state.reposLoading ? 'spin' : ''}" title="${esc(L('Rescan repositories'))}" data-act="rescanRepos">${icon('refresh')}</button>`
+  let h = secHeader('wsrepos', L('Workspace Repositories'), tools)
+  if (!state.collapsed.wsrepos) {
+    for (const r of list) {
+      const off = repoIsOff(r.path)
+      // A repo that is off leaves the list; "Show hidden" lists it dimmed, with no branch or count, to tick it on again.
+      if (off && !state.repoShowHidden) continue
+      const active = !off && r.path === state.repoActive
+      const last = !off && onCount <= 1
+      const checkTip = last ? L('The last repository that is on') : off ? L('Show this repository') : L('Hide this repository')
+      const changes = !off && typeof r.changes === 'number' && r.changes > 0
+        ? `<span class="pill" title="${esc(r.changes + ' ' + L('uncommitted changes'))}">${r.changes}</span>` : ''
+      h += `<div class="row wsr ${active ? 'cur' : ''} ${off ? 'off' : ''}" ${off ? '' : `data-act="pickRepo" title="${esc(L('Make this the active repository'))}"`} data-path="${esc(r.path)}">` +
+        `<input type="checkbox" class="wsr-check" data-act="toggleRepo" data-path="${esc(r.path)}" title="${esc(checkTip)}" aria-label="${esc(checkTip)}"${off ? '' : ' checked'}${last ? ' disabled' : ''} />` +
+        `<span class="wsr-name">${esc(r.name)}</span><span class="wsr-path">${esc(r.path || '/')}</span>` +
+        (!off && r.branch ? `<span class="wsr-branch">${icon('branch')}<span>${esc(r.branch)}</span></span>` : '') + changes + '</div>'
+    }
+    if (state.reposTruncated) h += `<div class="quiet wsr-more">${esc(L('More than 50 repositories: not all are listed.'))}</div>`
+  }
+  setHTML(host, h)
+}
+
 function renderRepos(s) {
   const open = !state.collapsed.repos
   const counts = [s.behind ? s.behind + '↓' : '', s.ahead ? s.ahead + '↑' : ''].filter(Boolean).join(' ')
@@ -1024,7 +1213,8 @@ function renderRepos(s) {
     const moreMain = mainIsCurrent ? btn('more', 'More', 'repoMenu')
       : (main.changes ? `<span class="pill" title="${main.changes} uncommitted change${main.changes === 1 ? '' : 's'}">${main.changes}</span>` : '') +
         btn('more', 'More', 'wtMenu', `data-ws="${esc(main.workspaceId || '')}" data-current="0" data-path="${esc(main.path)}" data-name="${esc(main.branch || main.name)}" data-main="1"`)
-    h += `<div class="row repo-row ${mainIsCurrent ? 'cur' : ''}" ${mainAttrs}>${icon('repo')}<span class="name">${esc(state.ws.repo || state.ws.name)}</span>${branchLabel}` +
+    const repoName = (activeRepoEntry() || {}).name || state.ws.repo || state.ws.name
+    h += `<div class="row repo-row ${mainIsCurrent ? 'cur' : ''}" ${mainAttrs}>${icon('repo')}<span class="name">${esc(repoName)}</span>${branchLabel}` +
       `<span class="grow"></span><span class="tools">${mainIsCurrent ? tools : ''}${moreMain}</span></div>` + worktreesHTML(tools)
   }
   setHTML($('repos'), h)
@@ -2131,7 +2321,7 @@ function fillMessage(text, overwrite) {
   return true
 }
 function msgValue() { return $('msg').value.trim() }
-function saveMessage() { if (state.ws) orca.storage.set(WS_KEY + state.ws.workspaceId, $('msg').value).catch(() => {}) }
+function saveMessage() { if (state.ws) orca.storage.set(WS_KEY + activeRepoId(), $('msg').value).catch(() => {}) }
 function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = Math.max(54, Math.min(ta.scrollHeight, 160)) + 'px' }
 
 async function doCommit(amend, then, opts = {}) {
@@ -2290,6 +2480,38 @@ const actions = {
     return openFiles(list.map((e) => [e, section === 'staged']))
   },
   dismissError() { state.error = null; render() },
+  // A click on a row of Workspace Repositories makes that repo the active one; its data replaces the old repo's.
+  pickRepo(el) {
+    const path = el.dataset.path
+    if (path === state.repoActive || repoIsOff(path) || !(state.repos || []).some((r) => r.path === path)) return
+    state.repoActive = path
+    saveRepoChoice()
+    dropRepoData()
+    render()
+    refresh()
+  },
+  rescanRepos() { void loadRepos({ rescan: true }).then(afterRepos); render() },
+  showHiddenRepos() { state.repoShowHidden = !state.repoShowHidden; render() },
+  // The checkbox of a row turns a repo on or off. An off repo is named in `skip`, so the worker runs no git in it;
+  // turning off the active repo makes the first repo that is on active; the last repo that is on stays on.
+  toggleRepo(el) {
+    const path = el.dataset.path
+    const host = $('wsrepos')
+    const before = activeRepoId()
+    if (repoIsOff(path)) state.repoOff = state.repoOff.filter((p) => p !== path)
+    else if (reposOn().length > 1) {
+      state.repoOff = [...state.repoOff, path]
+      if (path === state.repoActive) state.repoActive = reposOn()[0].path
+    }
+    // The click has already flipped the box; drawing anew puts it back in line with the choice.
+    host._h = null
+    saveRepoChoice()
+    const moved = before !== activeRepoId()
+    if (moved) dropRepoData()
+    render()
+    void loadRepos({ force: true }).then(afterRepos)
+    if (moved) refresh()
+  },
   toggle(el) {
     const k = el.dataset.key
     state.collapsed[k] = !state.collapsed[k]
@@ -3194,7 +3416,7 @@ window.addEventListener('resize', () => {
 })
 
 /* ---------- start ---------- */
-orca.plugin.on('scm.refresh', () => { refresh() })
+orca.plugin.on('scm.refresh', () => { refresh({ repos: true }) })
 async function start() {
   const snap = hydrate()
   render()
@@ -3223,12 +3445,7 @@ async function start() {
     else if (typeof savedCommits === 'number') { applyBottomHeight(savedCommits + 144); render() }
   }).catch(() => {})
   await refresh()
-  if (state.ws) {
-    try {
-      const saved = await orca.storage.get(WS_KEY + state.ws.workspaceId)
-      if (typeof saved === 'string' && $('msg')) { $('msg').value = saved; autoGrow($('msg')); render() }
-    } catch (e) { /* the draft is a convenience; a storage failure must not block the panel */ }
-  }
+  if (state.ws) await loadDraft()
 }
 start()
 // Git changes made in a terminal never reach us as events, so poll while the panel is visible.

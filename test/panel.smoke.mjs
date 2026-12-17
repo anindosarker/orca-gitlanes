@@ -116,7 +116,9 @@ const handlers = {
   'scm.copilotSignIn': () => ({ code: 'AE73-CDE5', url: 'https://github.com/login/device' }),
   'scm.copilotSignInStatus': () => ({ state: 'waiting' }),
   'scm.generateMessage': () => ({ message: 'feat: generated subject\n\nbody' }),
-  'scm.createPullRequest': () => ({ url: 'https://github.com/a/b/compare/main...topic?expand=1', base: 'main', head: 'topic' })
+  'scm.createPullRequest': () => ({ url: 'https://github.com/a/b/compare/main...topic?expand=1', base: 'main', head: 'topic' }),
+  // This run is a workspace with one repo: the panel shows no Workspace Repositories section and sends the plain id.
+  'scm.repos': () => ({ repos: [{ id: 'w1', path: '', name: 'demo', isRoot: true, branch: 'main', changes: 5 }], truncated: false })
 }
 
 const dom = new JSDOM(html, {
@@ -1305,6 +1307,199 @@ check(called('scm.commit', (i) => i.message === 'hello'), 'commit request')
   check(tipEl.classList.contains('on') && d.querySelector('#menu [data-menu="tipCopySel"]') !== null && d.querySelector('#menu [data-menu="tipCopyAll"]') !== null, 'right-clicking inside popover shows Copy Selection and Copy Message while keeping popover open')
   await click('#menu [data-menu="tipCopySel"]')
   check(calls.filter(([n]) => n === 'scm.copy').at(-1)[1].text === 'Top' && !tipEl.classList.contains('on'), 'popover context menu Copy Selection copies selected text and closes popover')
+}
+
+// ---- Workspace Repositories: one repo ----
+check(d.getElementById('wsrepos').classList.contains('hidden') && !d.querySelector('#wsrepos .wsr') && d.getElementById('wsrepos').textContent === '', 'a workspace with one repo shows no Workspace Repositories section')
+check(called('scm.repos', (i) => i.workspaceId === 'w1'), 'the panel asks the worker for the repos of the workspace')
+{
+  const nested = calls.filter(([, i]) => JSON.stringify(i ?? null).includes('::'))
+  check(!nested.length, 'with one repo no request holds `::`: ' + nested.map(([n]) => n).join(', '))
+}
+
+// ---- Workspace Repositories: three repos ----
+const REPOS3 = [
+  { id: 'w1', path: '', name: 'demo', isRoot: true, branch: 'main', changes: 5 },
+  { id: 'w1::orca-plugin', path: 'orca-plugin', name: 'orca-plugin', isRoot: false, branch: 'feat/x', changes: 2 },
+  { id: 'w1::tmp/orca', path: 'tmp/orca', name: 'orca', isRoot: false, branch: 'a1b2c3d', changes: 0 }
+]
+/** A panel on workspace `w1` with nested repos: a stateful `orca.storage`, and `scm.repos` answering as the worker does. */
+function repoPanel({ store = {}, lang, repos = REPOS3, truncated = false, label = 'repos page', local = {} } = {}) {
+  const log = []
+  const vcR = new VirtualConsole(); vcR.on('jsdomError', (e) => errors.push(label + ': ' + String(e.detail || e.message)))
+  const dom = new JSDOM(html, {
+    url: 'https://panel.test/', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vcR,
+    beforeParse(win) {
+      // `local` stands in for localStorage, where the panel keeps its snapshot across tab switches.
+      Object.defineProperty(win, 'localStorage', { value: { getItem: (k) => local[k] ?? null, setItem: (k, v) => { local[k] = String(v) } } })
+      win.orca = {
+        plugin: {
+          request: async (name, input) => {
+            if (input && JSON.stringify(input, (k, v) => (v === undefined ? '__undefined__' : v)).includes('__undefined__')) errors.push(`FAILED: ${label}: request ${name} carries undefined: ${JSON.stringify(input)}`)
+            log.push([name, input])
+            if (name === 'scm.context') return { workspaceId: 'w1', name: 'main', repo: 'demo', rootIsRepo: true }
+            if (name === 'scm.repos') {
+              const skip = (input && input.skip) || []
+              // A repo that is off is listed without `git` run in it: no branch, no count.
+              return { repos: repos.map((r) => (skip.includes(r.path) ? { id: r.id, path: r.path, name: r.name, isRoot: r.isRoot } : r)), truncated }
+            }
+            if (name === 'scm.worktrees') return { worktrees: [] }
+            const h = handlers[name]
+            return h ? h(input) : status
+          },
+          on: () => ({ dispose() {} })
+        },
+        storage: {
+          get: async (k) => (k in store ? structuredClone(store[k]) : null),
+          set: async (k, v) => { store[k] = structuredClone(v); log.push(['storage.set', { key: k, value: structuredClone(v) }]) }
+        },
+        settings: lang ? { get: async (k) => (k === 'uiLanguage' ? lang : null) } : undefined,
+        shell: { openExternal: async () => ({}) }
+      }
+    }
+  })
+  const win = dom.window, doc = win.document
+  return {
+    win, doc, log, store,
+    settle: async () => { for (let i = 0; i < 6; i++) await tick() },
+    click: async (el) => { if (!el) { errors.push(label + ': missing element'); return } el.dispatchEvent(new win.MouseEvent('click', { bubbles: true })); for (let i = 0; i < 6; i++) await tick() },
+    row: (path) => [...doc.querySelectorAll('#wsrepos .wsr')].find((r) => r.dataset.path === path),
+    rows: () => [...doc.querySelectorAll('#wsrepos .wsr')],
+    after: (n, name) => log.slice(n).filter(([c]) => c === name)
+  }
+}
+{
+  const P = repoPanel()
+  await P.settle()
+  const rows = P.rows()
+  check(rows.length === 3, 'three repos give three rows: ' + rows.length)
+  check(rows.map((r) => r.dataset.path).join('|') === '|orca-plugin|tmp/orca', 'the rows come in the order of the worker: ' + rows.map((r) => r.dataset.path).join('|'))
+  const cell = (r, c) => r.querySelector(c)?.textContent.trim()
+  check(cell(rows[0], '.wsr-name') === 'demo' && cell(rows[0], '.wsr-path') === '/' && cell(rows[0], '.wsr-branch') === 'main' && cell(rows[0], '.pill') === '5', 'the workspace folder row has its name, `/`, its branch and its count')
+  check(cell(rows[1], '.wsr-name') === 'orca-plugin' && cell(rows[1], '.wsr-path') === 'orca-plugin' && cell(rows[1], '.wsr-branch') === 'feat/x' && cell(rows[1], '.pill') === '2', 'a nested row has its name, relative path, branch and count')
+  check(cell(rows[2], '.wsr-name') === 'orca' && cell(rows[2], '.wsr-path') === 'tmp/orca' && cell(rows[2], '.wsr-branch') === 'a1b2c3d' && !rows[2].querySelector('.pill'), 'a repo with no changes shows no count')
+  check(P.doc.getElementById('wsrepos').nextElementSibling === P.doc.getElementById('notices') && P.doc.getElementById('top').firstElementChild.id === 'wsrepos', 'the section sits at the top of the panel')
+  check(P.doc.querySelector('#wsrepos .sec-h .title').textContent === 'Workspace Repositories', 'the section is titled Workspace Repositories')
+  check(P.row('').classList.contains('cur') && P.after(0, 'scm.status')[0]?.[1].workspaceId === 'w1', 'the workspace folder is active at the start, with the plain id')
+
+  // A draft typed for the workspace folder, then a click on orca-plugin.
+  const n0 = P.log.length
+  await P.click(P.row('orca-plugin'))
+  const st = P.after(n0, 'scm.status')
+  check(st.length && st[0][1].workspaceId === 'w1::orca-plugin', 'after a click on orca-plugin the next scm.status holds its id: ' + JSON.stringify(st[0]?.[1]))
+  check(P.row('orca-plugin').classList.contains('cur') && P.doc.querySelectorAll('#wsrepos .wsr.cur').length === 1, 'the clicked row is the one highlighted')
+  const others = P.log.slice(n0).filter(([n, i]) => i && i.workspaceId && n !== 'scm.repos' && i.workspaceId !== 'w1::orca-plugin')
+  check(!others.length, 'every request after the click holds the id of the active repo: ' + others.map(([n, i]) => n + ' ' + i.workspaceId).join(', '))
+  check(P.doc.querySelector('#repos .repo-row .name')?.textContent === 'orca-plugin', 'the Repositories section below shows orca-plugin')
+
+  // Each repo has its own draft.
+  const box = P.doc.getElementById('msg')
+  box.value = 'draft of orca-plugin'; box.dispatchEvent(new P.win.Event('input', { bubbles: true })); await P.settle()
+  check(P.store['msg:w1::orca-plugin'] === 'draft of orca-plugin', 'the draft is stored under the repo id')
+  await P.click(P.row(''))
+  check(P.doc.getElementById('msg').value === '', 'the draft of orca-plugin is not in the box of the workspace folder')
+  check(P.after(n0, 'scm.status').at(-1)?.[1].workspaceId === 'w1', 'back on the workspace folder the plain id is sent')
+  await P.click(P.row('orca-plugin'))
+  check(P.doc.getElementById('msg').value === 'draft of orca-plugin', 'the draft is back on orca-plugin')
+  P.win.close()
+}
+{
+  const P = repoPanel({ lang: 'zh-CN', label: 'zh page', store: { 'repos:w1': { v: 1, off: ['tmp/orca'], active: '' } } })
+  await P.settle()
+  check(P.doc.querySelector('#wsrepos .sec-h .title')?.textContent === '工作区仓库', 'with uiLanguage zh-CN the section title is Chinese: ' + P.doc.querySelector('#wsrepos .sec-h .title')?.textContent)
+  check(P.doc.querySelector('#wsrepos [data-act="rescanRepos"]')?.title === '重新扫描仓库', 'the rescan button is Chinese')
+  check(P.doc.querySelector('#wsrepos [data-act="showHiddenRepos"]')?.textContent === '显示隐藏的仓库 (1)', 'the Show hidden button is Chinese: ' + P.doc.querySelector('#wsrepos [data-act="showHiddenRepos"]')?.textContent)
+  check(P.doc.querySelector('#wsrepos .wsr-check')?.title === '隐藏此仓库', 'the checkbox tip is Chinese')
+  P.win.close()
+}
+{
+  const P = repoPanel({ truncated: true, label: 'truncated page' })
+  await P.settle()
+  const last = P.doc.getElementById('wsrepos').lastElementChild
+  check(last && last.textContent === 'More than 50 repositories: not all are listed.', 'a truncated list ends with the line about more than 50 repositories')
+  P.win.close()
+}
+{
+  // Turning repos on and off, and the stored choice.
+  const P = repoPanel({ label: 'on/off page' })
+  await P.settle()
+  await P.click(P.row('orca-plugin'))
+  const box = (path) => P.row(path)?.querySelector('.wsr-check')
+  const hiddenBtn = () => P.doc.querySelector('#wsrepos [data-act="showHiddenRepos"]')
+  let n = P.log.length
+  await P.click(box('tmp/orca'))
+  check(P.rows().length === 2 && !P.row('tmp/orca'), 'unticking tmp/orca leaves two rows: ' + P.rows().map((r) => r.dataset.path).join('|'))
+  check(hiddenBtn()?.textContent === 'Show hidden (1)', 'the header has the button Show hidden (1): ' + hiddenBtn()?.textContent)
+  check(JSON.stringify(P.after(n, 'scm.repos')[0]?.[1].skip) === '["tmp/orca"]', 'the next scm.repos names tmp/orca in skip: ' + JSON.stringify(P.after(n, 'scm.repos')[0]?.[1]))
+  check(P.log.some(([c, i]) => c === 'storage.set' && i.key === 'repos:w1' && JSON.stringify(i.value) === JSON.stringify({ v: 1, off: ['tmp/orca'], active: 'orca-plugin' })), 'the choice is stored under repos:w1 as { v: 1, off: [tmp/orca], active: orca-plugin }')
+  await P.click(hiddenBtn())
+  const hiddenRow = P.row('tmp/orca')
+  check(hiddenRow && hiddenRow.classList.contains('off') && box('tmp/orca').checked === false && !hiddenRow.querySelector('.wsr-branch') && !hiddenRow.querySelector('.pill'), 'Show hidden lists tmp/orca dimmed, with an empty checkbox and no branch')
+  await P.click(hiddenRow)
+  check(P.row('orca-plugin').classList.contains('cur'), 'a click on a hidden row does not make it active')
+  n = P.log.length
+  await P.click(box('tmp/orca'))
+  check(P.row('tmp/orca') && !P.row('tmp/orca').classList.contains('off') && box('tmp/orca').checked === true && P.row('tmp/orca').querySelector('.wsr-branch')?.textContent === 'a1b2c3d', 'a tick puts tmp/orca back, with its branch')
+  check(!hiddenBtn(), 'with no repo off the Show hidden button is gone')
+  check(JSON.stringify(P.after(n, 'scm.repos')[0]?.[1].skip) === '[]', 'the next scm.repos skips nothing')
+  check(JSON.stringify(P.store['repos:w1']) === JSON.stringify({ v: 1, off: [], active: 'orca-plugin' }), 'the stored choice follows: ' + JSON.stringify(P.store['repos:w1']))
+
+  // The active repo turned off: the first repo that is on becomes active.
+  n = P.log.length
+  await P.click(box('orca-plugin'))
+  check(P.row('').classList.contains('cur') && P.after(n, 'scm.status')[0]?.[1].workspaceId === 'w1', 'unticking the active repo makes the first repo that is on active, and the next scm.status holds its id: ' + JSON.stringify(P.after(n, 'scm.status')[0]?.[1]))
+  check(P.doc.querySelector('#repos .repo-row .name')?.textContent === 'demo', 'the Repositories section follows the new active repo')
+  check(JSON.stringify(P.store['repos:w1']) === JSON.stringify({ v: 1, off: ['orca-plugin'], active: '' }), 'the new active repo is stored')
+
+  // One repo left on: its checkbox is disabled, and it stays on.
+  await P.click(box('tmp/orca'))
+  check(P.rows().length === 1 && box('').disabled === true, 'with one repo left on its checkbox is disabled')
+  box('').disabled = false
+  await P.click(box(''))
+  check(P.rows().length === 1 && box('').checked === true && box('').disabled === true && !repoIsOffIn(P.store['repos:w1'], ''), 'the last repo that is on cannot be turned off')
+  P.win.close()
+}
+function repoIsOffIn(choice, path) { return !!choice && choice.off.includes(path) }
+{
+  // A panel started with a stored choice uses it from its first request.
+  const P = repoPanel({ label: 'stored page', store: { 'repos:w1': { v: 1, off: ['tmp/orca'], active: 'orca-plugin' } } })
+  await P.settle()
+  check(P.after(0, 'scm.status')[0]?.[1].workspaceId === 'w1::orca-plugin', 'with the stored choice the first scm.status holds w1::orca-plugin: ' + JSON.stringify(P.after(0, 'scm.status')[0]?.[1]))
+  check(JSON.stringify(P.after(0, 'scm.repos')[0]?.[1].skip) === '["tmp/orca"]', 'the first scm.repos names tmp/orca in skip')
+  check(P.row('orca-plugin')?.classList.contains('cur') && !P.row('tmp/orca'), 'the stored active repo is highlighted and the off repo is hidden')
+  P.win.close()
+}
+{
+  // A stored active repo that the scan no longer finds: the first repo that is on, and no error.
+  const P = repoPanel({ label: 'stale page', store: { 'repos:w1': { v: 1, off: ['gone/too'], active: 'gone/repo' } } })
+  await P.settle()
+  check(P.after(0, 'scm.status')[0]?.[1].workspaceId === 'w1' && P.row('')?.classList.contains('cur'), 'a stored active path that is gone falls back to the first repo that is on')
+  check(!P.doc.querySelector('#notices .notice.err') && P.rows().length === 3 && !P.doc.querySelector('[data-act="showHiddenRepos"]'), 'no error, and the path that is gone is left out')
+  P.win.close()
+}
+{
+  // The snapshot holds the id of the repo it was taken for, and is dropped when another repo is active.
+  const local = {}
+  const P = repoPanel({ label: 'snapshot page', local, store: { 'repos:w1': { v: 1, off: [], active: 'orca-plugin' } } })
+  await P.settle()
+  const box = P.doc.getElementById('msg')
+  box.value = 'typed on orca-plugin'; box.dispatchEvent(new P.win.Event('input', { bubbles: true })); await P.settle()
+  P.doc.dispatchEvent(new P.win.Event('visibilitychange'))
+  P.win.dispatchEvent(new P.win.Event('pagehide'))
+  const snap = JSON.parse(local['scm.snapshot.v1'] || 'null')
+  check(snap && snap.repo && snap.repo.id === 'w1::orca-plugin', 'the snapshot holds the id of the repo it was taken for: ' + JSON.stringify(snap && snap.repo && snap.repo.id))
+  P.win.close()
+  // Same repo active: the snapshot is drawn and kept.
+  const Q = repoPanel({ label: 'snapshot kept', local: { ...local }, store: { 'repos:w1': { v: 1, off: [], active: 'orca-plugin' } } })
+  check(Q.doc.getElementById('msg')?.value === 'typed on orca-plugin' && Q.row('orca-plugin')?.classList.contains('cur'), 'a snapshot of the active repo is drawn on the first frame')
+  await Q.settle()
+  check(Q.doc.getElementById('msg').value === 'typed on orca-plugin', 'and kept')
+  Q.win.close()
+  // Another repo active: the snapshot and its draft are dropped.
+  const R = repoPanel({ label: 'snapshot dropped', local: { ...local }, store: { 'repos:w1': { v: 1, off: [], active: '' } } })
+  await R.settle()
+  check(R.doc.getElementById('msg').value === '' && R.row('')?.classList.contains('cur') && R.after(0, 'scm.status')[0]?.[1].workspaceId === 'w1', 'a snapshot of another repo is dropped, with its draft')
+  R.win.close()
 }
 console.log(errors.length ? errors.join('\n') : `panel smoke OK (${calls.length} requests)`)
 process.exit(errors.length ? 1 : 0)
