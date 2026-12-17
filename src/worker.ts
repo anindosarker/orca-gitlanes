@@ -36,7 +36,7 @@ import { assertSafeCompareRef, buildSearchLogArgs, parseSearchQuery } from './se
 import { FILE_HISTORY_FORMAT, parseFileHistory, parsePorcelainBlame } from './blame'
 import { buildRebaseTodo, parseReflog, REFLOG_FORMAT } from './rebase'
 import { findRepos, isRepoPathShape, makeRepoId, parseRepoId } from './repos'
-import type { RepoEntry } from './protocol'
+import type { ActiveRepoReply, RepoEntry } from './protocol'
 
 const MAX_DIFF_BYTES = 200_000
 const MAX_EDIT_BYTES = 2_000_000
@@ -296,7 +296,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   // The last scan of each workspace folder, and the scans running now, so two requests share one walk.
   const scans = new Map<string, Scan>()
   const scanning = new Map<string, { started: number; job: Promise<Scan> }>()
-  // The active repo of each workspace (its relative path), as the panel last named it in `scm.repos`.
+  // The active repo of each workspace (its relative path): one per workspace, shared by the panel and every Commit
+  // Graph tab. Kept in `orca.storage` under `active:<workspaceId>`, so it outlives a restart of the worker or of Orca.
   const activeRepo = new Map<string, string>()
 
   /**
@@ -465,31 +466,105 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
-  orca.panels.handle('scm.repos', async ({ workspaceId, skip, active, rescan }) => {
+  const ACTIVE_KEY = 'active:'
+
+  /** The stored active repo of a workspace (a relative path), as last set; null when none was ever set. */
+  async function storedActive(workspaceId: string): Promise<string | null> {
+    const known = activeRepo.get(workspaceId)
+    if (known !== undefined) return known
+    let saved: unknown = null
+    try {
+      saved = await orca.storage.get(ACTIVE_KEY + workspaceId)
+    } catch {
+      // No store: the default repo is active.
+    }
+    // A set made while storage was read wins over what storage held.
+    const now = activeRepo.get(workspaceId)
+    if (now !== undefined) return now
+    if (typeof saved !== 'string' || (saved !== '' && !isRepoPathShape(saved))) return null
+    activeRepo.set(workspaceId, saved)
+    return saved
+  }
+
+  /**
+   * Makes `path` the active repo of a workspace: stored, and posted as `scm.activeRepoChanged` to the panel and every
+   * Commit Graph tab when it changed.
+   */
+  async function setActive(workspaceId: string, path: string): Promise<void> {
+    const before = await storedActive(workspaceId)
+    activeRepo.set(workspaceId, path)
+    if (before === path) return
+    try {
+      await orca.storage.set(ACTIVE_KEY + workspaceId, path)
+    } catch {
+      // Kept in memory for this run of the worker.
+    }
+    orca.panels.post('scm.activeRepoChanged', { workspaceId, active: path, id: makeRepoId(workspaceId, path) })
+  }
+
+  /** The active repo among the repos a scan found: the stored one, else the workspace folder, else the first repo. */
+  async function activeIn(workspaceId: string, scan: Scan): Promise<string> {
+    const stored = await storedActive(workspaceId)
+    if (stored !== null && scan.paths.includes(stored)) return stored
+    return scan.paths[0] ?? ''
+  }
+
+  /** The repos of a scan, with no git run in them. */
+  function entriesOf(ws: { id: string; name: string; project?: string | null }, scan: Scan): RepoEntry[] {
+    const rootName = ws.project ?? ws.name
+    return scan.paths.map((path) => ({
+      id: makeRepoId(ws.id, path),
+      path,
+      name: path ? path.slice(path.lastIndexOf('/') + 1) : rootName,
+      isRoot: path === ''
+    }))
+  }
+
+  orca.panels.handle('scm.repos', async ({ workspaceId, skip, active, rescan, summary }) => {
     const asked = Date.now()
     const { workspaces } = await orca.host.call('workspace.list')
     // Only a workspace's own id: a nested id names one repo, not the folder to scan.
     const ws = workspaces.find((w) => w.id === workspaceId)
     if (!ws) throw coded('invalid_params', 'Unknown workspace.')
     const scan = await scanOf(ws.id, ws.path, rescan === true ? asked : undefined)
-    if (typeof active === 'string') {
-      if (scan.paths.includes(active) || active === '') activeRepo.set(ws.id, active)
-      else activeRepo.delete(ws.id)
-    }
+    // A path the scan did not find is ignored: the stored active repo stays.
+    if (typeof active === 'string' && (active === '' || scan.paths.includes(active))) await setActive(ws.id, active)
     const off = new Set(Array.isArray(skip) ? skip.filter((p): p is string => typeof p === 'string') : [])
-    const rootName = ws.project ?? ws.name
-    const repos = await mapLimit(scan.paths, 8, async (path): Promise<RepoEntry> => {
-      const entry: RepoEntry = {
-        id: makeRepoId(ws.id, path),
-        path,
-        name: path ? path.slice(path.lastIndexOf('/') + 1) : rootName,
-        isRoot: path === ''
-      }
-      if (off.has(path)) return entry
-      const cwd = path ? nestedFolder(ws.path, path) : ws.path
+    const entries = entriesOf(ws, scan)
+    const repos = summary === false ? entries : await mapLimit(entries, 8, async (entry): Promise<RepoEntry> => {
+      if (off.has(entry.path)) return entry
+      const cwd = entry.path ? nestedFolder(ws.path, entry.path) : ws.path
       return cwd ? { ...entry, ...(await repoSummary(cwd)) } : entry
     })
-    return { repos, truncated: scan.truncated }
+    return { repos, truncated: scan.truncated, active: await activeIn(ws.id, scan) }
+  })
+
+  /** The stored active repo of the workspace a repo id belongs to, with the repos of its last scan (no git run). */
+  async function activeReply(workspaceId: string, path?: string): Promise<ActiveRepoReply> {
+    const { workspaces } = await orca.host.call('workspace.list')
+    const parsed = parseRepoId(workspaceId, workspaces.map((w) => w.id))
+    const ws = parsed && workspaces.find((w) => w.id === parsed.workspaceId)
+    if (!parsed || !ws) throw coded('invalid_params', 'Unknown workspace.')
+    const asked = Date.now()
+    let scan = await scanOf(ws.id, ws.path)
+    if (path !== undefined) {
+      // A repo made after the last scan is found by one fresh scan before it is refused.
+      if (!scan.paths.includes(path) && scan.at < asked) scan = await scanOf(ws.id, ws.path, asked)
+      if (!scan.paths.includes(path) || (path !== '' && !nestedFolder(ws.path, path))) throw coded('invalid_params', 'Unknown repository.')
+      await setActive(ws.id, path)
+    }
+    const active = await activeIn(ws.id, scan)
+    return { workspaceId: ws.id, active, id: makeRepoId(ws.id, active), repos: entriesOf(ws, scan), truncated: scan.truncated }
+  }
+
+  orca.panels.handle('scm.activeRepo', async ({ workspaceId }) => activeReply(workspaceId))
+
+  orca.panels.handle('scm.setActiveRepo', async ({ workspaceId }) => {
+    const { workspaces } = await orca.host.call('workspace.list')
+    const parsed = parseRepoId(workspaceId, workspaces.map((w) => w.id))
+    if (!parsed) throw coded('invalid_params', 'Unknown workspace.')
+    if (parsed.path && !isRepoPathShape(parsed.path)) throw coded('invalid_params', 'Unknown repository.')
+    return activeReply(workspaceId, parsed.path)
   })
 
   orca.panels.handle('scm.status', async ({ workspaceId }) => status(await folder(workspaceId)))
@@ -2325,8 +2400,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('openGraph', async () => {
     const ctx = await orca.host.call('workspace.readContext')
     if (!ctx?.workspaceId) return 'No Git workspace focused.'
-    // The active repo the panel last named; the workspace folder before any, or when that repo is gone.
-    let repoId = makeRepoId(ctx.workspaceId, activeRepo.get(ctx.workspaceId) ?? '')
+    // The stored active repo; the workspace folder before any, or when that repo is gone.
+    let repoId = makeRepoId(ctx.workspaceId, (await storedActive(ctx.workspaceId)) ?? '')
     let cwd: string
     try {
       cwd = await folder(repoId)

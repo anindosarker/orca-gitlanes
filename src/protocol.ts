@@ -21,15 +21,43 @@ export interface ReposRequest {
   readonly workspaceId: string
   /** Relative paths of the repos that are off: listed, but no `git` runs in them. */
   readonly skip?: readonly string[]
-  /** Relative path of the active repo, `''` for the workspace folder. */
+  /** Makes this relative path the active repo (`''` for the workspace folder), as `scm.setActiveRepo` does. */
   readonly active?: string
   readonly rescan?: boolean
+  /** `false`: no `git` runs in any repo, so no entry has `branch` or `changes`. */
+  readonly summary?: boolean
 }
 
 export interface ReposReply {
   /** The workspace folder first when it is a repo, then the nested repos sorted by `path`. */
   readonly repos: readonly RepoEntry[]
   readonly truncated: boolean
+  /** Relative path of the active repo of the workspace (see `ActiveRepoReply.active`). */
+  readonly active: string
+}
+
+/**
+ * The active repo of a workspace: one per workspace, stored by the worker, shared by the sidebar panel and every
+ * Commit Graph tab. The stored repo when the last scan still finds it, else the workspace folder when it is a repo,
+ * else the first repo found.
+ */
+export interface ActiveRepoReply {
+  /** The id of the workspace, never a nested id. */
+  readonly workspaceId: string
+  /** Relative path of the active repo, `''` for the workspace folder. */
+  readonly active: string
+  /** The repo id of the active repo. */
+  readonly id: RepoId
+  /** The repos of the last scan, with no `branch` or `changes`. */
+  readonly repos: readonly RepoEntry[]
+  readonly truncated: boolean
+}
+
+/** Posted to the panel and every editor tab when the stored active repo of a workspace changes. */
+export interface ActiveRepoChanged {
+  readonly workspaceId: string
+  readonly active: string
+  readonly id: RepoId
 }
 
 declare module 'orca' {
@@ -593,6 +621,10 @@ declare module 'orca' {
     'scm.context': { output: { workspaceId: string; name: string; repo: string; rootIsRepo: boolean } | null }
     /** The Git repos of a workspace folder: the folder itself when it is a repo, then nested repos. */
     'scm.repos': { input: ReposRequest; output: ReposReply }
+    /** The active repo of the workspace that `workspaceId` (a workspace id or a repo id) belongs to. */
+    'scm.activeRepo': { input: { workspaceId: RepoId }; output: ActiveRepoReply }
+    /** Makes the repo that `workspaceId` (a repo id) names the active repo of its workspace; posts `scm.activeRepoChanged`. */
+    'scm.setActiveRepo': { input: { workspaceId: RepoId }; output: ActiveRepoReply }
     'scm.status': { input: { workspaceId: string }; output: ScmStatus }
     /** Unified diff text of one file; `staged` picks the index-vs-HEAD side. */
     'scm.diff': {
@@ -745,5 +777,7 @@ declare module 'orca' {
   interface PluginPanelEvents {
     /** Posted when the focused workspace changes, so panels reload. */
     'scm.refresh': { workspaceId: string | null }
+    /** The stored active repo of a workspace changed; the panel and every Commit Graph tab follow it. */
+    'scm.activeRepoChanged': ActiveRepoChanged
   }
 }

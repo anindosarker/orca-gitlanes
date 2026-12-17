@@ -821,5 +821,150 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(rbSent.length === 1 && rbSent[0].entries[0].hash === 'd'.repeat(40) && rbSent[0].entries[1].action === 'reword' && rbSent[0].entries[1].message === 'rewritten title', 'Start Rebase sends reordered & reworded plan: ' + JSON.stringify(rbSent[0]))
 }
 
+// ---- the repo select in the Commit Graph tab: it follows the active repo of the workspace, both ways ----
+{
+  const REPOS = [
+    { id: 'w1', path: '', name: 'demo', isRoot: true },
+    { id: 'w1::orca-plugin', path: 'orca-plugin', name: 'orca-plugin', isRoot: false },
+    { id: 'w1::tmp/orca', path: 'tmp/orca', name: 'orca', isRoot: false }
+  ]
+  /** An editor tab on a stub, with a worker that keeps the active repo of `w1` as the real one does. */
+  function repoTab({ stubText, active = '', repos = REPOS, lang, label = 'graph tab' }) {
+    const calls = []
+    const listeners = {}
+    const storageListeners = []
+    const worker = { active }
+    const reply = () => { const r = repos.find((x) => x.path === worker.active) || repos[0]; return { workspaceId: 'w1', active: r.path, id: r.id, repos: structuredClone(repos), truncated: false } }
+    const vc = new VirtualConsole(); vc.on('jsdomError', (e) => errors.push(label + ': ' + String(e.detail || e.message)))
+    let onDoc
+    const dom = new JSDOM(html, {
+      runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+      beforeParse(w) {
+        w.scrollTo = () => {}
+        w.Element.prototype.scrollIntoView = function () {}
+        w.orca = {
+          document: { onDidChange: (fn) => { onDoc = fn; return { dispose() {} } } },
+          storage: { get: async () => null, set: async () => {}, onDidChange: (fn) => { storageListeners.push(fn); return { dispose() {} } } },
+          settings: lang ? { get: async (k) => (k === 'uiLanguage' ? lang : null) } : undefined,
+          plugin: {
+            on: (event, fn) => { (listeners[event] ||= []).push(fn); return { dispose() {} } },
+            request: async (name, input) => {
+              if (input && JSON.stringify(input, (k, v) => (v === undefined ? '__undefined__' : v)).includes('__undefined__')) errors.push(`FAILED: ${label}: request ${name} carries undefined`)
+              calls.push([name, input])
+              if (name === 'scm.activeRepo') return reply()
+              if (name === 'scm.setActiveRepo') {
+                const r = repos.find((x) => x.id === input.workspaceId)
+                if (!r) throw new Error('Unknown repository.')
+                worker.active = r.path
+                return reply()
+              }
+              if (name === 'scm.log') return { commits: [{ hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', refs: [], parents: [], subject: 'In ' + input.workspaceId }], graph: [{ lane: 0, color: 0, top: [], bottom: [], width: 1 }] }
+              if (name === 'scm.commitInfo') return { hash: HASH, short: 'aaaaaaa', subject: 'S', message: 'S', author: 'Ada', email: 'a@x.io', timestamp: 1700000000, parents: [], refs: [] }
+              if (name === 'scm.commitFiles') return { files: [] }
+              if (name === 'scm.blame') return { lines: [], commits: {} }
+              if (name === 'scm.fileHistory') return { items: [], hasMore: false }
+              return {}
+            }
+          }
+        }
+      }
+    })
+    const w = dom.window, d = w.document
+    const settle = async () => { for (let i = 0; i < 5; i++) await tick() }
+    return {
+      w, d, calls, worker, settle,
+      open: async () => { onDoc({ version: 1, readOnly: true, content: { kind: 'text', text: stubText } }); await settle() },
+      post: async (event, payload) => { for (const fn of listeners[event] || []) fn(payload); await settle() },
+      storageChanged: async (key) => { for (const fn of storageListeners) fn({ key }); await settle() },
+      click: async (el) => { if (!el) { errors.push(label + ': missing element'); return } el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await settle() },
+      key: async (el, key) => { if (!el) { errors.push(label + ': missing element for ' + key); return } el.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); await settle() },
+      pick: () => d.getElementById('graphRepoPick'),
+      list: () => d.getElementById('graphRepoList'),
+      opts: () => [...d.querySelectorAll('#graphRepoList .graph-repo-opt')],
+      after: (n, name) => calls.slice(n).filter(([c]) => c === name)
+    }
+  }
+  const graphStub = (workspaceId, repoName) => JSON.stringify({ v: 1, workspaceId, kind: 'graph', all: true, repoName })
+
+  // A tab opened for orca-plugin while orca-plugin is the active repo.
+  const t = repoTab({ stubText: graphStub('w1::orca-plugin', 'orca-plugin'), active: 'orca-plugin' })
+  await t.open()
+  check(t.calls.some(([n, i]) => n === 'scm.activeRepo' && i.workspaceId === 'w1::orca-plugin'), 'the graph tab asks the worker for the active repo of its workspace')
+  check(t.d.querySelector('.path-title')?.textContent === 'Commit Graph · orca-plugin' && t.pick()?.closest('.path-title'), 'the header reads Commit Graph · <select>, the select in place of the repo name: ' + t.d.querySelector('.path-title')?.textContent)
+  check(t.pick()?.tagName === 'BUTTON' && t.pick().getAttribute('aria-haspopup') === 'listbox' && t.pick().getAttribute('aria-expanded') === 'false', 'the header select is a listbox button')
+  check(t.after(0, 'scm.log')[0]?.[1].workspaceId === 'w1::orca-plugin', 'the graph is read for orca-plugin')
+  check(/\.graph-repo-pick \{[^}]*font: inherit[^}]*color: var\(--orca-foreground\)/.test(t.d.querySelector('style').textContent) && /\.graph-repo-list \{[^}]*var\(--orca-popover/.test(t.d.querySelector('style').textContent), 'the select takes the header font and Orca theme colors')
+
+  await t.click(t.pick())
+  check(t.list() && t.pick().getAttribute('aria-expanded') === 'true', 'a click opens the list')
+  check(t.opts().map((o) => o.querySelector('.nm').textContent + ' ' + o.querySelector('.p').textContent).join(', ') === 'demo /, orca-plugin orca-plugin, orca tmp/orca', 'the list has every repo with its relative path, the root first as /: ' + t.opts().map((o) => o.textContent).join(', '))
+  check(t.opts()[1].getAttribute('aria-selected') === 'true' && t.d.activeElement === t.opts()[1], 'the active repo is marked and focused')
+  await t.key(t.d.activeElement, 'ArrowDown')
+  check(t.d.activeElement === t.opts()[2], 'ArrowDown moves to the next repo')
+  await t.key(t.d.activeElement, 'ArrowDown')
+  check(t.d.activeElement === t.opts()[0], 'ArrowDown wraps to the root repo')
+  await t.key(t.d.activeElement, 'Escape')
+  check(!t.list() && t.d.activeElement === t.pick() && t.pick().textContent === 'orca-plugin', 'Escape closes the list and leaves the repo')
+
+  // Keyboard pick of the root repo: the worker is told, the graph switches.
+  let n = t.calls.length
+  await t.key(t.pick(), 'ArrowDown')
+  check(t.list() && t.d.activeElement === t.opts()[1], 'ArrowDown on the focused select opens the list')
+  await t.key(t.d.activeElement, 'ArrowUp')
+  await t.key(t.d.activeElement, 'Enter')
+  check(t.after(n, 'scm.setActiveRepo')[0]?.[1].workspaceId === 'w1' && t.worker.active === '', 'Enter on demo makes the root repo the active repo of the workspace: ' + JSON.stringify(t.after(n, 'scm.setActiveRepo')[0]?.[1]))
+  check(!t.list() && t.pick()?.textContent === 'demo' && t.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1' && t.d.querySelector('.g-row')?.textContent.includes('In w1'), 'the tab shows the graph of the root repo')
+  check(t.d.activeElement === t.pick(), 'the focus is back on the select')
+
+  // A click pick of tint-like nested repo.
+  n = t.calls.length
+  await t.click(t.pick()); await t.click(t.opts()[2])
+  check(t.after(n, 'scm.setActiveRepo')[0]?.[1].workspaceId === 'w1::tmp/orca' && t.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca' && t.pick()?.textContent === 'orca', 'a click on orca switches the graph and the active repo to tmp/orca')
+
+  // A pick in the sidebar reaches the tab as the worker's post.
+  n = t.calls.length
+  await t.post('scm.activeRepoChanged', { workspaceId: 'w1', active: 'orca-plugin', id: 'w1::orca-plugin' })
+  check(t.pick()?.textContent === 'orca-plugin' && t.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::orca-plugin' && !t.after(n, 'scm.setActiveRepo').length, 'a pick in the sidebar switches the tab to orca-plugin, and nothing is sent back')
+  const others = t.calls.slice(n).filter(([c, i]) => i && i.workspaceId && c !== 'scm.activeRepo' && i.workspaceId !== 'w1::orca-plugin')
+  check(!others.length, 'every request of the tab after the switch holds orca-plugin: ' + others.map(([c, i]) => c + ' ' + i.workspaceId).join(', '))
+  n = t.calls.length
+  await t.post('scm.activeRepoChanged', { workspaceId: 'w2', active: '', id: 'w2' })
+  check(t.pick()?.textContent === 'orca-plugin' && !t.after(n, 'scm.log').length, 'a change of another workspace is ignored')
+
+  // Should a post miss the tab, the stored repo changing catches it up.
+  t.worker.active = 'tmp/orca'
+  n = t.calls.length
+  await t.storageChanged('active:w1')
+  check(t.pick()?.textContent === 'orca' && t.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca', 'a change of the stored active repo switches the tab too')
+  t.w.close()
+
+  // One repo: the plain name, no select.
+  const one = repoTab({ stubText: graphStub('w1', 'demo'), repos: [REPOS[0]], label: 'one repo tab' })
+  await one.open()
+  check(!one.pick() && one.d.querySelector('.path-title')?.textContent === 'Commit Graph · demo', 'with one repo the header shows the plain repo name and no select')
+  one.w.close()
+
+  // Chinese.
+  const zh = repoTab({ stubText: graphStub('w1', 'demo'), lang: 'zh-CN', label: 'zh tab' })
+  await zh.open()
+  check(zh.pick()?.title === '切换仓库' && zh.pick()?.getAttribute('aria-label') === '仓库: demo', 'with uiLanguage zh-CN the select is Chinese: ' + zh.pick()?.title)
+  zh.w.close()
+
+  // Diff, blame and file history tabs keep the repo of their stub.
+  for (const [kind, text] of [
+    ['commit diff', JSON.stringify({ v: 1, workspaceId: 'w1::orca-plugin', hash: HASH })],
+    ['blame', JSON.stringify({ v: 1, workspaceId: 'w1::orca-plugin', kind: 'blame', path: 'a.ts', rev: 'HEAD', tab: 'blame' })],
+    ['file history', JSON.stringify({ v: 1, workspaceId: 'w1::orca-plugin', kind: 'blame', path: 'a.ts', rev: 'HEAD', tab: 'history' })]
+  ]) {
+    const k = repoTab({ stubText: text, active: 'orca-plugin', label: kind + ' tab' })
+    await k.open()
+    const m = k.calls.length
+    await k.post('scm.activeRepoChanged', { workspaceId: 'w1', active: 'tmp/orca', id: 'w1::tmp/orca' })
+    const moved = k.calls.filter(([, i]) => i && i.workspaceId && i.workspaceId !== 'w1::orca-plugin')
+    check(k.calls.length === m && !moved.length && !k.calls.some(([c]) => c === 'scm.activeRepo') && !k.d.getElementById('graphRepoPick'), `a ${kind} tab keeps its repo when the active repo changes: ` + moved.map(([c, i]) => c + ' ' + i.workspaceId).join(', '))
+    k.w.close()
+  }
+}
+
 console.log(errors.length ? errors.join('\n') : 'editor smoke OK')
 process.exit(errors.length ? 1 : 0)

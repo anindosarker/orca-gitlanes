@@ -5,7 +5,7 @@ All notable changes are listed here.
 ## [Unreleased]
 
 ### Added
-- **Nested Repositories**: Git Atlas finds every Git repository inside the workspace folder (the folder itself, then folders with a `.git` entry up to 5 levels down; no hidden folders, no symlinked folders, no `node_modules`; at most 50). The repository name in the Repositories row is a select of them, the workspace folder first as `/`, and every view works on the one picked. A workspace with one repository shows the plain name, as before. Commit graph, diff and blame tabs keep the repository they were opened for.
+- **Nested Repositories**: Git Atlas finds every Git repository inside the workspace folder (the folder itself, then folders with a `.git` entry up to 5 levels down; no hidden folders, no symlinked folders, no `node_modules`; at most 50). The repository name in the Repositories row is a select of them (name and relative path, the workspace folder first as `/`; click or keyboard), and every view works on the one picked. The full-width Commit Graph tab has the same select in its header, in sync with the sidebar both ways: a pick in either one switches the sidebar and every open Commit Graph tab. The active repository of each workspace is kept across restarts. A workspace with one repository shows the plain name, as before. Diff, blame and file history tabs keep the repository they were opened for.
 
 ## [1.2.2] - 2026-12-15
 
