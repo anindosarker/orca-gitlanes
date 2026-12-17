@@ -2298,15 +2298,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   /**
    * Opens the one Commit Graph tab of a workspace. Its stub is named after the workspace folder and holds the
    * workspace's own id, so the tab title never names a repo: the tab shows the active repo. It is written in place,
-   * so the branch mode asked last is the one the tab shows.
+   * so the branch mode asked last is the one the tab shows. With no mode the stub holds no `all`: an open tab keeps
+   * its own mode, and a new tab shows all branches. A folder with no Git repo gets the tab too, which says so.
    */
-  async function openWorkspaceGraph(workspaceId: string, all: boolean): Promise<string> {
+  async function openWorkspaceGraph(workspaceId: string, all?: boolean): Promise<string> {
     const { cwd: root } = await repoOf(workspaceId)
     const name = basename(root) || 'workspace'
     const { paths } = await scanOf(workspaceId, root)
-    if (!paths.length) throw coded('invalid_params', 'No Git repository in this workspace.')
     const inRepo = paths.includes('')
-    const relative = await writeDiffStub(root, { workspaceId, kind: 'graph', all }, `Commit Graph — ${name}`, { replace: true, inRepo })
+    const stub = all === undefined ? { workspaceId, kind: 'graph' } : { workspaceId, kind: 'graph', all }
+    const relative = await writeDiffStub(root, stub, `Commit Graph — ${name}`, { replace: true, inRepo })
     await openInEditor(workspaceId, relative)
     return name
   }
@@ -2452,8 +2453,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('openGraph', async () => {
     const ctx = await orca.host.call('workspace.readContext')
     if (!ctx?.workspaceId) return 'No Git workspace focused.'
-    // The workspace's one tab; it shows the active repo, which stays as it is.
-    return `Opened Commit Graph for ${await openWorkspaceGraph(ctx.workspaceId, true)}`
+    // The workspace's one tab; it shows the active repo, which stays as it is. No branch mode: an open tab keeps its own.
+    return `Opened Commit Graph for ${await openWorkspaceGraph(ctx.workspaceId)}`
   })
 
   orca.events.on('workspace.changed', (payload) => {

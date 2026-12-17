@@ -458,7 +458,7 @@ const I18N_ZH = {
   'Commit Graph': '提交图谱', 'All branches': '全部分支', 'Current branch': '当前分支', 'Refs': '分支筛选',
   'Clear filter': '清除筛选', 'Local Branches': '本地分支', 'Remote Branches': '远程分支', 'Tags': '标签',
   'Search commits (message, @author, file:, change:, #sha)…': '搜索提交（消息、@作者、file:、change:、#sha）…',
-  'Refresh': '刷新', 'Load more commits': '加载更多提交', 'Loading commits…': '正在加载提交…', 'Select a commit to inspect details and files.': '点击左侧任意提交查看详情与变更文件。',
+  'Refresh': '刷新', 'Load more commits': '加载更多提交', 'Loading commits…': '正在加载提交…', 'No Git repository in this folder.': '此文件夹中没有 Git 仓库。', 'Select a commit to inspect details and files.': '点击左侧任意提交查看详情与变更文件。',
   'Changed files': '变更文件', 'Open in Tab': '新标签页打开', 'Split': '双栏', 'Inline': '内联', 'Edit File': '全文编辑',
   'Auto-save': '自动保存', 'Saving…': '保存中…', 'Saved': '已保存', 'Save failed': '保存失败',
   'Changes in the working tree': '工作区修改', 'Staged changes': '已暂存修改',
@@ -1550,7 +1550,17 @@ function graphRepoListHTML() {
   }).join('') + (state.graphRepo && state.graphRepo.truncated ? `<div class="more">${esc(tr('More than 50 repositories: not all are listed.'))}</div>` : '') + '</div>'
 }
 
+/** The workspace folder holds no Git repo: the worker's reply lists none. */
+function graphNoRepo() {
+  return !!(state.graphRepo && Array.isArray(state.graphRepo.repos) && !state.graphRepo.repos.length)
+}
+
 function graphPageHTML() {
+  // A folder with no Git repo: the title and one note, no controls, no list and no details pane.
+  if (graphNoRepo()) {
+    return `<div class="graph-shell"><div class="atlas-bar"><span class="path-title">${esc(tr('Commit Graph'))}</span></div>` +
+      `<div class="note">${esc(tr('No Git repository in this folder.'))}</div></div>`
+  }
   // A stub of a workspace holds no repo name: the name is the one of the repo the tab shows.
   const shown = ((state.graphRepo && state.graphRepo.repos) || []).find((r) => r.id === tabRepoId())
   const repo = (shown && shown.name) || (state.stub && state.stub.repoName) || ''
@@ -1925,10 +1935,11 @@ async function loadGraphRepo(token) {
     state.graphRepoId = r.id
   } catch (e) { /* the worker cannot say: the tab stays on the repo of its stub */ }
 }
-/** Shows the repo `id` in the tab: the commits, filters and selection of the old repo are dropped. */
-function switchGraphRepo(id) {
+/** Shows the repo `id` in the tab: the commits, filters and selection of the old repo are dropped. With `reload`, the
+ *  graph is read even for the repo the tab has (the tab had no repo to show). */
+function switchGraphRepo(id, reload) {
   if (!state.stub || state.stub.kind !== 'graph') return
-  if (id === tabRepoId()) { render(); return }
+  if (id === tabRepoId() && !reload) { render(); return }
   state.graphRepoId = id
   graphFromTop()
   Object.assign(state, {
@@ -1952,8 +1963,10 @@ async function recheckGraphRepo() {
   try {
     const r = await orca.plugin.request('scm.activeRepo', { workspaceId: state.stub.workspaceId })
     if (!state.stub || state.stub.kind !== 'graph' || !r || typeof r.id !== 'string' || !Array.isArray(r.repos)) return
+    // A repo made since the tab said the folder has none: the tab leaves that state and reads the graph.
+    const hadNone = graphNoRepo()
     state.graphRepo = r
-    switchGraphRepo(r.id)
+    switchGraphRepo(r.id, hadNone && r.repos.length > 0)
   } catch (e) { /* best effort */ }
 }
 async function pickGraphRepo(id) {
@@ -2075,6 +2088,8 @@ if (orca.storage && typeof orca.storage.onDidChange === 'function') {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.graphRepo) recheckGraphRepo() })
 
 async function loadGraphData(token) {
+  // A folder with no Git repo has no graph to read: the tab only says so.
+  if (graphNoRepo()) { state.graphLoading = false; render(); return }
   state.graphLoading = true
   render()
   try {
@@ -2209,6 +2224,12 @@ async function show(stub) {
   }
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
   lastUndoLine = null
+  // A graph stub with no branch mode (the command wrote it) for the graph this tab shows: the tab stays as it is,
+  // with its mode, its list and place, and its selected commit.
+  if (stub.kind === 'graph' && typeof stub.all !== 'boolean' && state.stub && state.stub.kind === 'graph' && state.stub.workspaceId === stub.workspaceId && !state.error) {
+    state.stub = stub
+    return
+  }
   const same = stub.kind === 'pr' && state.stub && state.stub.kind === 'pr' && state.stub.number === stub.number && state.stub.workspaceId === stub.workspaceId && state.pr
   const token = ++state.token
   state.stub = stub
