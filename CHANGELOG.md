@@ -2,6 +2,11 @@
 
 All notable changes are listed here.
 
+## [2.0.1] - 2026-12-19
+
+### Changed
+- The README credits both projects GitLanes is built on: Git Atlas by apple-ouyang, and GitScope by Hackoak, which Git Atlas extends. GitLanes now lives in its own repository, `anindosarker/orca-gitlanes`.
+
 ## [2.0.0] - 2026-12-19
 
 ### Added
