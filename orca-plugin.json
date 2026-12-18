@@ -14,8 +14,28 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "GitLanes for Orca: GitLens-style Source Control sidebar with resizable Commits history, Search & Compare, File Blame heatmap, and full-width Commit Graph."
+    "alt": "An Orca window with the GitLanes Commit Graph of the repository web: commit lanes, a Branches / Tags column and the Repositories select in the sidebar."
   },
+  "screenshots": [
+    {
+      "path": "assets/screenshots/commit-graph.png",
+      "alt": "The GitLanes Commit Graph tab: commit lanes, a Branches / Tags column with branch and tag chips, and the details of the selected commit.",
+      "caption": "Branch and tag names in a column of their own, beside the commit lanes.",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshots/repositories.png",
+      "alt": "The GitLanes sidebar with the Repositories select open: the workspace folder acme and its nested repositories web, api and docs.",
+      "caption": "Every Git repository inside the workspace folder, one click away.",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshots/with-message.png",
+      "alt": "The GitLanes Commit Graph in light mode, with branch names before each message and the commit details pane open on a diff.",
+      "caption": "Or keep the names with the message, and read a commit beside the graph.",
+      "theme": "light"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.248"
   },
