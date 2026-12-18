@@ -286,7 +286,7 @@ test('shows a pull request: detail, a per-file diff, an editor tab, checkout and
 
     await worker.request('scm.prOpen', { ...w, number: 7 })
     const [open] = host.callsOf('editor.open') as { path: string }[]
-    assert.equal(open.path, join('.git', 'repo-atlas', 'PR #7.repoatlas'))
+    assert.equal(open.path, join('.git', 'git-lanes', 'PR #7.gitlanes'))
     assert.deepEqual(JSON.parse(readFileSync(join(dir, open.path), 'utf8')), { v: 1, workspaceId: 'w1', kind: 'pr', number: 7 })
 
     const status = await worker.request('scm.prCheckout', { ...w, number: 7 })
@@ -497,7 +497,7 @@ test('lists the branch\'s files over a base and opens them in the editor, refusi
     assert.ok(diff.text.includes('+x'))
     await worker.request('scm.rangeDiffOpen', { ...w, path: 'new.txt' })
     const [open] = host.callsOf('editor.open') as { path: string }[]
-    assert.match(open.path, /\.repoatlas$/)
+    assert.match(open.path, /\.gitlanes$/)
     assert.deepEqual(JSON.parse(readFileSync(join(dir, open.path), 'utf8')), { v: 1, workspaceId: 'w1', kind: 'range', base: 'main', head: null, path: 'new.txt' })
     await assert.rejects(worker.request('scm.rangeFileDiff', { ...w, path: '--output=/tmp/x' }))
     await assert.rejects(worker.request('scm.rangeFiles', { ...w, base: '--evil' }))
@@ -588,7 +588,7 @@ test('opens a changed file\'s diff in the plugin\'s own viewer through a stub, a
     await worker.request('scm.diffOpen', { ...w, path: 'a.txt', staged: true })
     const opened = host.callsOf('editor.open') as { path: string }[]
     assert.equal(opened.length, 2)
-    assert.ok(opened.every((o) => /\.repoatlas$/.test(o.path)))
+    assert.ok(opened.every((o) => /\.gitlanes$/.test(o.path)))
     assert.deepEqual(JSON.parse(readFileSync(join(dir, opened[0].path), 'utf8')), { v: 1, workspaceId: 'w1', kind: 'work', path: 'a.txt', staged: false })
     assert.equal(JSON.parse(readFileSync(join(dir, opened[1].path), 'utf8')).staged, true)
     assert.notEqual(opened[0].path, opened[1].path, 'staged and unstaged diffs of one file are separate tabs')

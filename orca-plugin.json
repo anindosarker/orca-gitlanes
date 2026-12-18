@@ -1,20 +1,20 @@
 {
   "manifestVersion": 2,
-  "id": "repo-atlas",
-  "name": "Repo Atlas",
+  "id": "git-lanes",
+  "name": "Git Lanes",
   "version": "1.2.2",
-  "description": "GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & Compare, Stashes, Worktrees, and GitHub Pull Requests for Orca — bilingual (EN / 中文). A fork of Git Atlas that works on every repository inside a workspace folder.",
+  "description": "GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & Compare, Stashes, Worktrees, and GitHub Pull Requests for Orca — bilingual (EN / 中文). Git Lanes is a fork of Git Atlas that works on every repository inside a workspace folder.",
   "license": "MIT",
   "author": {
     "name": "anindosarker",
     "url": "https://github.com/anindosarker"
   },
-  "repository": "https://github.com/anindosarker/repo-atlas",
-  "homepage": "https://github.com/anindosarker/repo-atlas",
+  "repository": "https://github.com/anindosarker/git-lanes",
+  "homepage": "https://github.com/anindosarker/git-lanes",
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "Repo Atlas for Orca: GitLens-style Source Control sidebar with resizable Commits history, Search & Compare, File Blame heatmap, and full-width Commit Graph."
+    "alt": "Git Lanes for Orca: GitLens-style Source Control sidebar with resizable Commits history, Search & Compare, File Blame heatmap, and full-width Commit Graph."
   },
   "engines": {
     "orca": ">=1.4.248"
@@ -26,7 +26,7 @@
     "panels": [
       {
         "id": "source-control",
-        "title": "Repo Atlas",
+        "title": "Git Lanes",
         "icon": "branch",
         "entry": "panel/index.html"
       }
@@ -34,9 +34,9 @@
     "customEditors": [
       {
         "id": "atlas-view",
-        "title": "Repo Atlas View",
+        "title": "Git Lanes View",
         "extensions": [
-          ".repoatlas"
+          ".gitlanes"
         ],
         "entry": "editor/atlas-view.html",
         "contentKind": "text",
@@ -46,7 +46,7 @@
     "commands": [
       {
         "id": "openGraph",
-        "title": "Repo Atlas: Open Commit Graph",
+        "title": "Git Lanes: Open Commit Graph",
         "when": "workspace"
       }
     ],
@@ -54,7 +54,7 @@
       {
         "key": "uiLanguage",
         "title": "UI Language",
-        "description": "Display language for the Repo Atlas sidebar and views. Auto follows Orca's UI locale.",
+        "description": "Display language for the Git Lanes sidebar and views. Auto follows Orca's UI locale.",
         "type": "string",
         "default": "auto",
         "enum": [
