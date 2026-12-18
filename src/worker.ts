@@ -151,11 +151,11 @@ async function excludeLocally(cwd: string, pattern: string): Promise<void> {
 async function writeDiffStub(
   cwd: string, stub: Record<string, unknown>, label: string, { replace = false, inRepo = true }: { replace?: boolean; inRepo?: boolean } = {}
 ): Promise<string> {
-  // A checkout is untrusted input: a repository can commit `.git-lanes` as a symlink to anywhere. Every
+  // A checkout is untrusted input: a repository can commit `.gitlanes` as a symlink to anywhere. Every
   // step below uses lstat (never follows links) and the folder must resolve to inside this worktree.
   const dotGitStat = lstatOrNull(join(cwd, '.git'))
   const inGit = !!dotGitStat && dotGitStat.isDirectory() && !dotGitStat.isSymbolicLink()
-  const dirRel = inGit ? join('.git', 'git-lanes') : '.git-lanes'
+  const dirRel = inGit ? join('.git', 'gitlanes') : '.gitlanes'
   const dir = join(cwd, dirRel)
   const existing = lstatOrNull(dir)
   if (existing && (existing.isSymbolicLink() || !existing.isDirectory())) {
@@ -165,7 +165,7 @@ async function writeDiffStub(
   if (!realpathSync(dir).startsWith(realpathSync(cwd) + sep)) {
     throw new Error(`Refusing to use ${dirRel}: it points outside the worktree.`)
   }
-  if (!inGit && inRepo) await excludeLocally(cwd, '/.git-lanes/')
+  if (!inGit && inRepo) await excludeLocally(cwd, '/.gitlanes/')
   // Only our own stubs are ever swept: regular files ending in .gitlanes, never links or anything else.
   for (const entry of readdirSync(dir)) {
     const file = join(dir, entry)
@@ -2398,7 +2398,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const expectedHashes = expectedOut.stdout.split('\n').filter(Boolean)
     const { todo, rewordMessages } = buildRebaseTodo(entries, expectedHashes)
 
-    const dir = mkdtempSync(join(tmpdir(), 'git-lanes-rebase-'))
+    const dir = mkdtempSync(join(tmpdir(), 'gitlanes-rebase-'))
     try {
       const todoFile = join(dir, 'todo.txt')
       const msgFile = join(dir, 'rewords.json')

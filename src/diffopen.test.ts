@@ -1,6 +1,6 @@
 // Opening a commit's diff in the editor: the stub file, where it lives, and the editor.open call.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
@@ -43,7 +43,7 @@ test('opens a commit diff through a stub inside .git, and returns the commit det
     assert.deepEqual(await worker.request('scm.commitDiffOpen', { workspaceId: 'w1', hash, path: 'a/x.ts' }), { opened: true })
     const [open] = host.callsOf('editor.open') as { workspaceId: string; path: string }[]
     assert.equal(open.workspaceId, 'w1')
-    assert.equal(open.path, join('.git', 'git-lanes', `x.ts @ ${hash.slice(0, 7)}.gitlanes`))
+    assert.equal(open.path, join('.git', 'gitlanes', `x.ts @ ${hash.slice(0, 7)}.gitlanes`))
     assert.deepEqual(JSON.parse(readFileSync(join(dir, open.path), 'utf8')), { v: 1, workspaceId: 'w1', hash, path: 'a/x.ts' })
 
     // The stub lives where git never lists it, and the repo stays clean.
@@ -81,7 +81,7 @@ test('in a linked worktree, whose .git is a file, the stub goes in a folder git 
     const { worker, host } = await mount([{ id: 'wl', path: linked }])
     await worker.request('scm.commitDiffOpen', { workspaceId: 'wl', hash, path: 'a/x.ts' })
     const [open] = host.callsOf('editor.open') as { path: string }[]
-    assert.equal(open.path, join('.git-lanes', `x.ts @ ${hash.slice(0, 7)}.gitlanes`))
+    assert.equal(open.path, join('.gitlanes', `x.ts @ ${hash.slice(0, 7)}.gitlanes`))
     assert.ok(existsSync(join(linked, open.path)))
     // Excluded locally, so neither worktree sees an untracked folder.
     assert.equal(sh(linked, 'status', '--porcelain').trim(), '')
@@ -89,7 +89,7 @@ test('in a linked worktree, whose .git is a file, the stub goes in a folder git 
     // Opening again must not append the exclude rule twice.
     await worker.request('scm.commitDiffOpen', { workspaceId: 'wl', hash })
     const exclude = readFileSync(join(dir, '.git', 'info', 'exclude'), 'utf8')
-    assert.equal(exclude.split('\n').filter((l) => l === '/.git-lanes/').length, 1)
+    assert.equal(exclude.split('\n').filter((l) => l === '/.gitlanes/').length, 1)
     await worker.deactivate()
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -108,7 +108,7 @@ test('refuses a stub folder that a hostile checkout made a symlink, and never to
     mkdirSync(victim)
     writeFileSync(join(victim, 'precious.txt'), 'do not delete')
     utimesSync(join(victim, 'precious.txt'), WEEKS_AGO, WEEKS_AGO)
-    symlinkSync(victim, join(linked, '.git-lanes'))
+    symlinkSync(victim, join(linked, '.gitlanes'))
 
     const { worker, host } = await mount([{ id: 'wl', path: linked }])
     await assert.rejects(worker.request('scm.commitDiffOpen', { workspaceId: 'wl', hash, path: 'a/x.ts' }), /plain folder/)
@@ -124,7 +124,7 @@ test('refuses a stub folder that a hostile checkout made a symlink, and never to
 test('sweeps only its own old stubs, and writes around a link planted in a stub\'s place', async () => {
   const { root, dir, hash } = repo()
   try {
-    const stubs = join(dir, '.git', 'git-lanes')
+    const stubs = join(dir, '.git', 'gitlanes')
     mkdirSync(stubs, { recursive: true })
     const old = (name: string) => { writeFileSync(join(stubs, name), 'x'); utimesSync(join(stubs, name), WEEKS_AGO, WEEKS_AGO) }
     old('stale @ 0000000.gitlanes')
@@ -148,7 +148,7 @@ test('sweeps only its own old stubs, and writes around a link planted in a stub\
   }
 })
 
-test('leaves the old stubs of the catalog Git Atlas and of the Repo Atlas build alone, also an old one in its own folder', async () => {
+test('leaves the old stubs of the catalog Git Atlas and of the Repo Atlas and Git Lanes builds alone, also an old one in its own folder', async () => {
   const { root, dir, hash } = repo()
   try {
     // The catalog plugin owns .git/orca-git-atlas and its .gitatlas files: never read, changed or deleted.
@@ -161,7 +161,12 @@ test('leaves the old stubs of the catalog Git Atlas and of the Repo Atlas build 
     mkdirSync(repoAtlas, { recursive: true })
     writeFileSync(join(repoAtlas, 'x.repoatlas'), 'repo atlas')
     utimesSync(join(repoAtlas, 'x.repoatlas'), WEEKS_AGO, WEEKS_AGO)
-    const own = join(dir, '.git', 'git-lanes')
+    // The dev build Git Lanes owned .git/git-lanes, with .gitlanes files: never read, changed or deleted.
+    const gitLanes = join(dir, '.git', 'git-lanes')
+    mkdirSync(gitLanes, { recursive: true })
+    writeFileSync(join(gitLanes, 'x.gitlanes'), 'git lanes')
+    utimesSync(join(gitLanes, 'x.gitlanes'), WEEKS_AGO, WEEKS_AGO)
+    const own = join(dir, '.git', 'gitlanes')
     mkdirSync(own, { recursive: true })
     writeFileSync(join(own, 'y.gitatlas'), 'x')
     utimesSync(join(own, 'y.gitatlas'), WEEKS_AGO, WEEKS_AGO)
@@ -171,13 +176,49 @@ test('leaves the old stubs of the catalog Git Atlas and of the Repo Atlas build 
     const { worker, host } = await mount([{ id: 'w1', path: dir }])
     await worker.request('scm.commitDiffOpen', { workspaceId: 'w1', hash, path: 'a/x.ts' })
     const [open] = host.callsOf('editor.open') as { path: string }[]
-    assert.equal(open.path, join('.git', 'git-lanes', `x.ts @ ${hash.slice(0, 7)}.gitlanes`))
+    assert.equal(open.path, join('.git', 'gitlanes', `x.ts @ ${hash.slice(0, 7)}.gitlanes`))
     assert.equal(readFileSync(join(catalog, 'x.gitatlas'), 'utf8'), 'catalog')
     assert.deepEqual(readdirSync(catalog), ['x.gitatlas'])
     assert.ok(existsSync(join(own, 'y.gitatlas')), 'the sweep removes .gitlanes files only')
     assert.ok(existsSync(join(own, 'z.repoatlas')), 'the sweep removes .gitlanes files only')
     assert.equal(readFileSync(join(repoAtlas, 'x.repoatlas'), 'utf8'), 'repo atlas')
     assert.deepEqual(readdirSync(repoAtlas), ['x.repoatlas'])
+    assert.equal(readFileSync(join(gitLanes, 'x.gitlanes'), 'utf8'), 'git lanes')
+    assert.deepEqual(readdirSync(gitLanes), ['x.gitlanes'])
+    await worker.deactivate()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('never sweeps the stub folder .gitlanes/ itself, a folder named like a stub, or the old .git-lanes/ folder', async () => {
+  const { root, dir, hash } = repo()
+  try {
+    const linked = join(root, 'linked')
+    sh(dir, 'worktree', 'add', '-q', '-b', 'topic', linked)
+    // The stub folder of a linked worktree has the same name as the file type: .gitlanes.
+    const stubs = join(linked, '.gitlanes')
+    mkdirSync(join(stubs, 'old.gitlanes'), { recursive: true })
+    mkdirSync(join(stubs, '.gitlanes'))
+    writeFileSync(join(stubs, 'stale @ 0000000.gitlanes'), 'x')
+    for (const p of ['stale @ 0000000.gitlanes', 'old.gitlanes', '.gitlanes', '']) utimesSync(join(stubs, p), WEEKS_AGO, WEEKS_AGO)
+    // The old stub folder of the dev build Git Lanes stays as it is.
+    const oldFolder = join(linked, '.git-lanes')
+    mkdirSync(oldFolder)
+    writeFileSync(join(oldFolder, 'x.gitlanes'), 'git lanes')
+    utimesSync(join(oldFolder, 'x.gitlanes'), WEEKS_AGO, WEEKS_AGO)
+    utimesSync(oldFolder, WEEKS_AGO, WEEKS_AGO)
+
+    const { worker, host } = await mount([{ id: 'wl', path: linked }])
+    await worker.request('scm.commitDiffOpen', { workspaceId: 'wl', hash, path: 'a/x.ts' })
+    const [open] = host.callsOf('editor.open') as { path: string }[]
+    assert.equal(open.path, join('.gitlanes', `x.ts @ ${hash.slice(0, 7)}.gitlanes`))
+    assert.ok(lstatSync(stubs).isDirectory(), 'the stub folder stays a folder')
+    assert.ok(!existsSync(join(stubs, 'stale @ 0000000.gitlanes')), 'old stub swept')
+    assert.ok(lstatSync(join(stubs, 'old.gitlanes')).isDirectory(), 'a folder named like a stub is never swept')
+    assert.ok(lstatSync(join(stubs, '.gitlanes')).isDirectory(), 'a folder named .gitlanes is never swept')
+    assert.deepEqual(readdirSync(oldFolder), ['x.gitlanes'])
+    assert.equal(readFileSync(join(oldFolder, 'x.gitlanes'), 'utf8'), 'git lanes')
     await worker.deactivate()
   } finally {
     rmSync(root, { recursive: true, force: true })

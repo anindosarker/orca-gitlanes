@@ -330,7 +330,7 @@
   :root:root { --add-bg: color-mix(in srgb, #3fb950 20%, var(--orca-background, #141414)); --del-bg: color-mix(in srgb, #f85149 22%, var(--orca-background, #141414));
                --add-hl: color-mix(in srgb, #3fb950 40%, var(--orca-background, #141414)); --del-hl: color-mix(in srgb, #f85149 42%, var(--orca-background, #141414)); }
 
-  /* ---- Git Lanes: File Blame & File History view ---- */
+  /* ---- GitLanes: File Blame & File History view ---- */
   .atlas-bar { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
                padding: 8px 18px; background: var(--orca-background); border-bottom: 1px solid var(--line); }
   .atlas-bar .path-title { font-family: var(--mono); font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -362,7 +362,7 @@
   .fh-head .fh-sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
   .fh-head .fh-meta { color: var(--dim); font-size: 11.5px; white-space: nowrap; }
 
-  /* ---- Git Lanes: Full-width Commit Graph view ---- */
+  /* ---- GitLanes: Full-width Commit Graph view ---- */
   .graph-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
   .graph-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(360px, 1.3fr) minmax(300px, 1fr); }
   /* The commit details pane is closed: the graph fills the tab. */
@@ -1430,7 +1430,7 @@ function toast(text, bad) {
   setTimeout(() => { el.classList.remove('on'); setTimeout(() => el.remove(), 250) }, 2600)
 }
 
-/* ---------- Git Lanes: File Blame & File History renderer ---------- */
+/* ---------- GitLanes: File Blame & File History renderer ---------- */
 function blamePageHTML() {
   const revLabel = state.blameRev === 'HEAD' ? 'HEAD' : state.blameRev === 'WORKING' ? tr('Uncommitted') : state.blameRev.slice(0, 7)
   let h = `<div class="atlas-bar">` +
@@ -1525,7 +1525,7 @@ function blamePageHTML() {
   return h + '</tbody></table>'
 }
 
-/* ---------- Git Lanes: Full-width Commit Graph renderer ---------- */
+/* ---------- GitLanes: Full-width Commit Graph renderer ---------- */
 const GRAPH_COLORS = ['#4fc1ff', '#c678dd', '#e5c07b', '#98c379', '#e06c75', '#56b6c2', '#d19a66', '#61afef']
 function graphLaneSVG(g) {
   if (!g) return ''
@@ -1793,7 +1793,7 @@ function graphPageHTML() {
   return h + '</div></div></div>'
 }
 
-/* ---------- Git Lanes: Visual Interactive Rebase Editor ---------- */
+/* ---------- GitLanes: Visual Interactive Rebase Editor ---------- */
 function rebasePageHTML() {
   const baseLabel = state.rebaseIsRoot ? 'ROOT' : (state.rebaseBase ? state.rebaseBase.slice(0, 7) : '')
   let h = `<div class="atlas-bar">` +

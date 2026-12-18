@@ -1,4 +1,4 @@
-// Integration tests for Git Lanes's GitLens-aligned worker handlers:
+// Integration tests for GitLanes's GitLens-aligned worker handlers:
 // searchCommits, fileHistory, fileBlame, fileBlameOpen, graphOpen, listFiles, and branch-ref compareOpen.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,7 +11,7 @@ const sh = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 
 function makeRepo() {
-  const root = mkdtempSync(join(tmpdir(), 'git-lanes-'))
+  const root = mkdtempSync(join(tmpdir(), 'gitlanes-'))
   const dir = join(root, 'demo')
   sh(root, 'init', '-q', '-b', 'main', dir)
   sh(dir, 'config', 'user.email', 'ada@example.com')

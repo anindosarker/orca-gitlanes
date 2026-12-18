@@ -286,7 +286,7 @@ test('shows a pull request: detail, a per-file diff, an editor tab, checkout and
 
     await worker.request('scm.prOpen', { ...w, number: 7 })
     const [open] = host.callsOf('editor.open') as { path: string }[]
-    assert.equal(open.path, join('.git', 'git-lanes', 'PR #7.gitlanes'))
+    assert.equal(open.path, join('.git', 'gitlanes', 'PR #7.gitlanes'))
     assert.deepEqual(JSON.parse(readFileSync(join(dir, open.path), 'utf8')), { v: 1, workspaceId: 'w1', kind: 'pr', number: 7 })
 
     const status = await worker.request('scm.prCheckout', { ...w, number: 7 })

@@ -520,7 +520,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(t.d.querySelector('.note.err') !== null, 'and so is a non-numeric one')
 }
 
-// ---- Git Lanes: File Blame & File History view ----
+// ---- GitLanes: File Blame & File History view ----
 {
   const prevHash = 'b'.repeat(40)
   const t = mount({
@@ -553,7 +553,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(t.d.querySelector('.fh-item table.diff') !== null, 'clicking a file history entry expands its diff in place')
 }
 
-// ---- Git Lanes: Full-width Commit Graph view ----
+// ---- GitLanes: Full-width Commit Graph view ----
 {
   const t = mount({
     stubText: JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true, repoName: 'demo' }),
@@ -577,7 +577,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(t.d.querySelector('.gi-diff table.diff') !== null, 'selecting a commit auto-loads its first changed file diff beside the graph')
 }
 
-// ---- Git Lanes: the Commit Graph list keeps its place (D8) and loads the next commits near its end (D9) ----
+// ---- GitLanes: the Commit Graph list keeps its place (D8) and loads the next commits near its end (D9) ----
 {
   // jsdom has no layout: each .g-row is 28 px high at 28 px times its index, and the pane takes `view` for its height.
   function layout(w, view) {
@@ -788,7 +788,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   t.w.close()
 }
 
-// ---- Git Lanes: the commit details pane of the Commit Graph closes with its button and with Escape ----
+// ---- GitLanes: the commit details pane of the Commit Graph closes with its button and with Escape ----
 {
   const H2 = 'b'.repeat(40)
   const graphStub = JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true, repoName: 'demo' })
@@ -858,7 +858,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   zh.w.close()
 }
 
-// ---- Git Lanes: Working-tree inline editing + auto-save (and read-only enforcement on staged/committed) ----
+// ---- GitLanes: Working-tree inline editing + auto-save (and read-only enforcement on staged/committed) ----
 {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   let disk = ['line1', 'line2', 'const price = 12', 'const extra = 1', 'line5'].join('\n') + '\n'
@@ -967,7 +967,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(commitFileOpen.calls.some(([n, i]) => n === 'scm.open' && i.path === 'src/a.ts') && !commitFileOpen.d.querySelector('#f0').classList.contains('collapsed'), 'clicking Open File on commit file header opens source without collapsing section')
 }
 
-// ---- Git Lanes P0/P1: context expand, change nav, syntax highlight, conflict resolver, file history compare/restore, graph refs/menu, interactive rebase ----
+// ---- GitLanes P0/P1: context expand, change nav, syntax highlight, conflict resolver, file history compare/restore, graph refs/menu, interactive rebase ----
 {
   // 1. Context expand, change jump, syntax highlighting, and per-block conflict resolver.
   let disk = ['top', '<<<<<<< HEAD', 'const a = 1', '=======', 'const a = 2', '>>>>>>> branch', 'bot'].join('\n') + '\n'
@@ -1281,7 +1281,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   }
 }
 
-// ---- Git Lanes: the command Open Commit Graph keeps the branch mode of an open graph tab (D10) ----
+// ---- GitLanes: the command Open Commit Graph keeps the branch mode of an open graph tab (D10) ----
 {
   const H2 = 'b'.repeat(40)
   const commits = [
@@ -1337,7 +1337,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   t.w.close()
 }
 
-// ---- Git Lanes: the Commit Graph tab of a workspace folder with no Git repo (D11) ----
+// ---- GitLanes: the Commit Graph tab of a workspace folder with no Git repo (D11) ----
 {
   const ONE = [{ id: 'w1', path: '', name: 'demo', isRoot: true }]
   const plainTab = (lang) => {
@@ -1382,7 +1382,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   t.w.close()
 }
 
-// ---- Git Lanes: every branch label of a Commit Graph row, with a "+N" chip for the rest (D13) ----
+// ---- GitLanes: every branch label of a Commit Graph row, with a "+N" chip for the rest (D13) ----
 {
   const H2 = 'b'.repeat(40), H3 = 'c'.repeat(40)
   const commits = [
@@ -1465,7 +1465,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   zh.w.close()
 }
 
-// ---- Git Lanes: the Branches / Tags column, its layout switch and its width (D12) ----
+// ---- GitLanes: the Branches / Tags column, its layout switch and its width (D12) ----
 {
   const H2 = 'b'.repeat(40), H3 = 'c'.repeat(40)
   const hex = (i) => i.toString(16).padStart(40, '9')
