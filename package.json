@@ -1,5 +1,5 @@
 {
-  "name": "repo-atlas",
+  "name": "git-lanes",
   "version": "1.2.2",
   "private": true,
   "description": "GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & Compare, and GitHub Pull Requests for Orca.",
@@ -19,11 +19,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/anindosarker/repo-atlas.git"
+    "url": "git+https://github.com/anindosarker/git-lanes.git"
   },
-  "homepage": "https://github.com/anindosarker/repo-atlas#readme",
+  "homepage": "https://github.com/anindosarker/git-lanes#readme",
   "bugs": {
-    "url": "https://github.com/anindosarker/repo-atlas/issues"
+    "url": "https://github.com/anindosarker/git-lanes/issues"
   },
   "scripts": {
     "test": "node test/panel.smoke.mjs && node test/editor.smoke.mjs"

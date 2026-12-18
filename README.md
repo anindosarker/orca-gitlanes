@@ -1,6 +1,6 @@
-# Repo Atlas for Orca
+# Git Lanes for Orca
 
-Repo Atlas is a fork of [Git Atlas](https://github.com/apple-ouyang/orca-git-atlas) by apple-ouyang that works on every Git repository inside a workspace folder.
+Git Lanes is a fork of [Git Atlas](https://github.com/apple-ouyang/orca-git-atlas) by apple-ouyang that works on every Git repository inside a workspace folder.
 
 GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & Compare, Stashes, Worktrees, and GitHub Pull Requests inside [Orca](https://orca.dev) — with English and Simplified Chinese (`简体中文`) UI support.
 
@@ -15,27 +15,27 @@ GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & C
   - **Compare References** between any local branch, remote branch, tag, `HEAD`, or the working tree.
   - **Tracked Files Picker** to jump straight to any file's **Line Blame** or **File History**.
 - **Line Blame & File History View**: Open from any changed file, commit file, or the Files tab to inspect per-line blame with a recency heatmap, click any line for its commit card, walk backward with **Earlier change**, or switch to `--follow` **File History** with inline diffs.
-- **Full-Width Commit Graph Tab**: Open from the `Graph` section or the command palette (`Repo Atlas: Open Commit Graph`). Keeps the multi-lane commit graph beside the Commit Inspector and inline file diff so inspecting files never replaces the graph. The commit details pane closes with its `×` button or with `Escape`, and the graph then fills the tab; a click on a commit opens the pane again. The list keeps its place when more commits load: the commit at the top of the view stays where it is. The next commits load by themselves when you scroll near the end of the list. A new tab opens with All branches, so the head of every branch shows; an open tab keeps the mode you set in it. Branch and tag names show in a `Branches / Tags` column between the graph and the message, each as a chip with the icon of its kind (local branch, remote branch, tag) in the color of its row's lane; the current branch comes first and keeps its bold blue mark. Drag the right edge of the column header to set its width (80 to 600 px; a double click sets 220 px again). The `Column` / `With message` switch in the toolbar puts the names in the column or before the message, where a row shows its first 3. The layout and the width are kept for every tab and every workspace. Names that do not fit are counted in a `+N` chip: a click on it lists every label of that row.
+- **Full-Width Commit Graph Tab**: Open from the `Graph` section or the command palette (`Git Lanes: Open Commit Graph`). Keeps the multi-lane commit graph beside the Commit Inspector and inline file diff so inspecting files never replaces the graph. The commit details pane closes with its `×` button or with `Escape`, and the graph then fills the tab; a click on a commit opens the pane again. The list keeps its place when more commits load: the commit at the top of the view stays where it is. The next commits load by themselves when you scroll near the end of the list. A new tab opens with All branches, so the head of every branch shows; an open tab keeps the mode you set in it. Branch and tag names show in a `Branches / Tags` column between the graph and the message, each as a chip with the icon of its kind (local branch, remote branch, tag) in the color of its row's lane; the current branch comes first and keeps its bold blue mark. Drag the right edge of the column header to set its width (80 to 600 px; a double click sets 220 px again). The `Column` / `With message` switch in the toolbar puts the names in the column or before the message, where a row shows its first 3. The layout and the width are kept for every tab and every workspace. Names that do not fit are counted in a `+N` chip: a click on it lists every label of that row.
 - **Stashes, Worktrees, Explorer & GitHub PRs**: Manage stashes, switch linked worktrees, browse branches/remotes/tags/contributors, and review or create GitHub pull requests without leaving Orca.
 - **Bilingual UI**: `uiLanguage` setting supports `auto` (follows Orca's locale), `en`, and `zh-CN`.
 
 ## Nested repositories
 
-Repo Atlas works on every Git repository inside the workspace folder, like the Repositories view of VS Code.
+Git Lanes works on every Git repository inside the workspace folder, like the Repositories view of VS Code.
 
-- Repo Atlas scans the workspace folder: the folder itself when it is a Git repository, then every folder with a `.git` entry (a folder, or a file for a linked worktree or a submodule) up to 5 levels down, also inside a repository it found.
+- Git Lanes scans the workspace folder: the folder itself when it is a Git repository, then every folder with a `.git` entry (a folder, or a file for a linked worktree or a submodule) up to 5 levels down, also inside a repository it found.
 - The scan skips hidden folders (a name that starts with `.`), symlinked folders and `node_modules`, and lists at most 50 repositories.
 - The repository name in the Repositories row is a select of every repository the scan found: the workspace folder first, shown as `/`, then each nested repository with its name and its relative path. Open it with a click or from the keyboard (focus it, then an arrow key or `Enter`; arrows move, `Enter` picks, `Escape` closes). The one you pick is the active repository, and Source Control, Commits, the graph, search, stashes and worktrees work on it.
-- The full-width Commit Graph tab has the same select in its header, `Commit Graph · <repository>`. The two stay in sync: a pick in either one makes that repository active, and the sidebar and every open Commit Graph tab then show it. Repo Atlas keeps the active repository of each workspace across restarts of Orca.
+- The full-width Commit Graph tab has the same select in its header, `Commit Graph · <repository>`. The two stay in sync: a pick in either one makes that repository active, and the sidebar and every open Commit Graph tab then show it. Git Lanes keeps the active repository of each workspace across restarts of Orca.
 - A workspace with one repository shows the plain repository name, as before, with no select.
 - A diff, blame or file history tab keeps the repository it was opened for. A workspace has one Commit Graph tab, named after the workspace (`Commit Graph _ <workspace folder>`), and it shows the active repository.
 
 ## Install
 
-In Orca, open **Settings → Plugins**, search for **Repo Atlas**, and install it. Or run:
+In Orca, open **Settings → Plugins**, search for **Git Lanes**, and install it. Or run:
 
 ```sh
-orca plugin install anindosarker/repo-atlas
+orca plugin install anindosarker/git-lanes
 ```
 
 Requires Orca `>= 1.4.248` and `git` on your `PATH` (optional `gh` CLI for GitHub Pull Requests).

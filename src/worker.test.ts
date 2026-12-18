@@ -571,7 +571,7 @@ test('scm.graphOpen for a nested repo opens the workspace tab and makes that rep
     await worker.request('scm.graphOpen', { workspaceId: 'w1::sub', all: true })
     const [call] = host.callsOf('editor.open') as { workspaceId: string; path: string }[]
     assert.equal(call!.workspaceId, 'w1')
-    assert.ok(call!.path.startsWith(join('.git', 'repo-atlas') + '/Commit Graph _ my-ws'), call!.path)
+    assert.ok(call!.path.startsWith(join('.git', 'git-lanes') + '/Commit Graph _ my-ws'), call!.path)
     const stub = JSON.parse(readFileSync(join(ws, call!.path), 'utf8'))
     assert.deepEqual([stub.workspaceId, stub.kind, stub.all, stub.repoName], ['w1', 'graph', true, undefined])
     assert.equal((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::sub')
@@ -580,10 +580,10 @@ test('scm.graphOpen for a nested repo opens the workspace tab and makes that rep
     for (const id of ['w1', 'w1::sub', 'w1::tmp/other']) {
       for (const all of [true, false]) await worker.request('scm.graphOpen', { workspaceId: id, all })
     }
-    const dir = join(ws, '.git', 'repo-atlas')
-    assert.deepEqual(graphFiles(dir), ['Commit Graph _ my-ws.repoatlas'])
-    assert.equal(existsSync(join(ws, 'sub', '.git', 'repo-atlas')), false)
-    assert.equal(JSON.parse(readFileSync(join(dir, 'Commit Graph _ my-ws.repoatlas'), 'utf8')).all, false)
+    const dir = join(ws, '.git', 'git-lanes')
+    assert.deepEqual(graphFiles(dir), ['Commit Graph _ my-ws.gitlanes'])
+    assert.equal(existsSync(join(ws, 'sub', '.git', 'git-lanes')), false)
+    assert.equal(JSON.parse(readFileSync(join(dir, 'Commit Graph _ my-ws.gitlanes'), 'utf8')).all, false)
     assert.equal(new Set((host.callsOf('editor.open') as { path: string }[]).map((c) => c.path)).size, 1)
     assert.equal((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::tmp/other')
 
@@ -591,7 +591,7 @@ test('scm.graphOpen for a nested repo opens the workspace tab and makes that rep
     await worker.command('openGraph')
     const last = (host.callsOf('editor.open') as { workspaceId: string; path: string }[]).at(-1)!
     assert.deepEqual([last.workspaceId, last.path], ['w1', call!.path])
-    assert.deepEqual(graphFiles(dir), ['Commit Graph _ my-ws.repoatlas'])
+    assert.deepEqual(graphFiles(dir), ['Commit Graph _ my-ws.gitlanes'])
     assert.equal((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::tmp/other')
     await worker.deactivate()
   } finally {
@@ -599,7 +599,7 @@ test('scm.graphOpen for a nested repo opens the workspace tab and makes that rep
   }
 })
 
-test('scm.graphOpen in a folder that is no repo writes the stub into .repo-atlas/ of the folder', async () => {
+test('scm.graphOpen in a folder that is no repo writes the stub into .git-lanes/ of the folder', async () => {
   const base = mkdtempSync(join(tmpdir(), 'scm-graph-'))
   try {
     const plain = join(base, 'plain')
@@ -610,10 +610,10 @@ test('scm.graphOpen in a folder that is no repo writes the stub into .repo-atlas
     await worker.request('scm.graphOpen', { workspaceId: 'w1::only', all: true })
     const [call] = host.callsOf('editor.open') as { workspaceId: string; path: string }[]
     assert.equal(call!.workspaceId, 'w1')
-    assert.equal(call!.path, join('.repo-atlas', 'Commit Graph _ plain.repoatlas'))
+    assert.equal(call!.path, join('.git-lanes', 'Commit Graph _ plain.gitlanes'))
     assert.equal(JSON.parse(readFileSync(join(plain, call!.path), 'utf8')).workspaceId, 'w1')
     // No exclude line: the folder has no Git config to write it to, and the nested repo gets none.
-    assert.equal(readFileSync(join(plain, 'only', '.git', 'info', 'exclude'), 'utf8').includes('repo-atlas'), false)
+    assert.equal(readFileSync(join(plain, 'only', '.git', 'info', 'exclude'), 'utf8').includes('git-lanes'), false)
     assert.equal((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::only')
     await worker.deactivate()
   } finally {
@@ -668,7 +668,7 @@ test('the Commit Graph tab opens in a workspace folder with no Git repo', async 
     writeFileSync(join(plain, 'notes.txt'), 'no repo here\n')
     const host = activeHost(plain)
     const worker = await mountWorker(main, { host })
-    const stubPath = join('.repo-atlas', 'Commit Graph _ plain.repoatlas')
+    const stubPath = join('.git-lanes', 'Commit Graph _ plain.gitlanes')
 
     assert.equal(await worker.command('openGraph'), 'Opened Commit Graph for plain')
     let call = (host.callsOf('editor.open') as { workspaceId: string; path: string }[]).at(-1)!

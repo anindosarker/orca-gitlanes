@@ -151,11 +151,11 @@ async function excludeLocally(cwd: string, pattern: string): Promise<void> {
 async function writeDiffStub(
   cwd: string, stub: Record<string, unknown>, label: string, { replace = false, inRepo = true }: { replace?: boolean; inRepo?: boolean } = {}
 ): Promise<string> {
-  // A checkout is untrusted input: a repository can commit `.repo-atlas` as a symlink to anywhere. Every
+  // A checkout is untrusted input: a repository can commit `.git-lanes` as a symlink to anywhere. Every
   // step below uses lstat (never follows links) and the folder must resolve to inside this worktree.
   const dotGitStat = lstatOrNull(join(cwd, '.git'))
   const inGit = !!dotGitStat && dotGitStat.isDirectory() && !dotGitStat.isSymbolicLink()
-  const dirRel = inGit ? join('.git', 'repo-atlas') : '.repo-atlas'
+  const dirRel = inGit ? join('.git', 'git-lanes') : '.git-lanes'
   const dir = join(cwd, dirRel)
   const existing = lstatOrNull(dir)
   if (existing && (existing.isSymbolicLink() || !existing.isDirectory())) {
@@ -165,18 +165,18 @@ async function writeDiffStub(
   if (!realpathSync(dir).startsWith(realpathSync(cwd) + sep)) {
     throw new Error(`Refusing to use ${dirRel}: it points outside the worktree.`)
   }
-  if (!inGit && inRepo) await excludeLocally(cwd, '/.repo-atlas/')
-  // Only our own stubs are ever swept: regular files ending in .repoatlas, never links or anything else.
+  if (!inGit && inRepo) await excludeLocally(cwd, '/.git-lanes/')
+  // Only our own stubs are ever swept: regular files ending in .gitlanes, never links or anything else.
   for (const entry of readdirSync(dir)) {
     const file = join(dir, entry)
     const st = lstatOrNull(file)
-    if (st && st.isFile() && entry.endsWith('.repoatlas') && Date.now() - st.mtimeMs > STUB_MAX_AGE_MS) unlinkSync(file)
+    if (st && st.isFile() && entry.endsWith('.gitlanes') && Date.now() - st.mtimeMs > STUB_MAX_AGE_MS) unlinkSync(file)
   }
   const body = JSON.stringify({ v: 1, ...stub })
   const base = label.replace(/[^\w.@# -]/g, '_')
   // Two files named alike in different folders must not share a stub, or one tab would show the other.
   for (let n = 0; ; n++) {
-    const name = `${base}${n ? ` (${n + 1})` : ''}.repoatlas`
+    const name = `${base}${n ? ` (${n + 1})` : ''}.gitlanes`
     const file = join(dir, name)
     const st = lstatOrNull(file)
     // A link or odd entry in the way is skipped, never written through.
@@ -2398,7 +2398,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const expectedHashes = expectedOut.stdout.split('\n').filter(Boolean)
     const { todo, rewordMessages } = buildRebaseTodo(entries, expectedHashes)
 
-    const dir = mkdtempSync(join(tmpdir(), 'repo-atlas-rebase-'))
+    const dir = mkdtempSync(join(tmpdir(), 'git-lanes-rebase-'))
     try {
       const todoFile = join(dir, 'todo.txt')
       const msgFile = join(dir, 'rewords.json')
