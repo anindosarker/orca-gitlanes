@@ -2,7 +2,7 @@
 
 ![GitLanes: the Commit Graph of a nested repository in Orca](assets/cover.png)
 
-GitLanes works on every Git repository inside a workspace folder. It started as a fork of [Git Atlas](https://github.com/apple-ouyang/orca-git-atlas) by apple-ouyang and keeps its history; it now lives in its own repository.
+GitLanes works on every Git repository inside a workspace folder. It started as a fork of [Git Atlas](https://github.com/apple-ouyang/orca-git-atlas) by apple-ouyang, which itself extends [GitScope](https://github.com/Hackoak/GitScope) by Hackoak. GitLanes keeps that history and now lives in its own repository.
 
 ![Picking another repository and loading more commits](assets/demo.gif)
 
@@ -68,6 +68,6 @@ orca plugin validate .    # manifest & asset validation
 
 ## Attribution & License
 
-MIT License. Built upon and extended from the MIT-licensed [Hackoak/GitScope](https://github.com/Hackoak/GitScope) project; see [LICENSE](LICENSE).
+MIT License. Built on [apple-ouyang/orca-git-atlas](https://github.com/apple-ouyang/orca-git-atlas) (Git Atlas), which is built on the MIT-licensed [Hackoak/GitScope](https://github.com/Hackoak/GitScope); see [LICENSE](LICENSE).
 
 The icon is the Feather icon `git-branch` (MIT License), https://feathericons.com.
