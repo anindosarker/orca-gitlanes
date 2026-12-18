@@ -2,7 +2,7 @@
 
 All notable changes are listed here.
 
-## [Unreleased]
+## [2.0.0] - 2026-12-19
 
 ### Added
 - **Store Images**: a new cover, three screenshots (the Commit Graph with its `Branches / Tags` column, the Repositories select with nested repositories, and the `With message` layout in light mode) and a demo GIF of a repository switch and commits that load on scroll, in the plugin manifest and the README. All of them show the real sidebar and Commit Graph pages with made-up data, and `node assets/src/render.mjs` makes them again from `assets/src/`.
