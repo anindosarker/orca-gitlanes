@@ -2,7 +2,7 @@
 
 ![GitLanes: the Commit Graph of a nested repository in Orca](assets/cover.png)
 
-GitLanes is a fork of [Git Atlas](https://github.com/apple-ouyang/orca-git-atlas) by apple-ouyang that works on every Git repository inside a workspace folder.
+GitLanes works on every Git repository inside a workspace folder. It started as a fork of [Git Atlas](https://github.com/apple-ouyang/orca-git-atlas) by apple-ouyang and keeps its history; it now lives in its own repository.
 
 ![Picking another repository and loading more commits](assets/demo.gif)
 
