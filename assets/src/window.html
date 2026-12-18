@@ -1,0 +1,260 @@
+<!doctype html>
+<!--
+  A drawing of one Orca window with the two real pages of GitLanes in it, fed with the made-up data of demo-data.mjs:
+  editor/atlas-view.html (the Commit Graph tab) in the editor area and panel/index.html in the right sidebar. Both are
+  loaded unchanged; each frame gets bridge.js and the --orca-* variables before its own script runs.
+
+  Query: ?scene=<cover|commit-graph|repositories|with-message|demo>&theme=<dark|light>&frame=<n>
+  When the scene is drawn, the title of this page is `ready`. Served over HTTP by render.mjs (a frame reads its page
+  with fetch, which a file:// page cannot).
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<title>GitLanes store window</title>
+<script src="bridge.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { overflow: hidden; font-family: -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; }
+  body { position: relative; background: var(--canvas); color: var(--fg); }
+  .win { position: absolute; inset: 0; display: grid; grid-template-rows: 40px 1fr 24px; background: var(--canvas); }
+  /* The title bar: the traffic lights over the left sidebar, then the tabs of the editor area. */
+  .top { display: grid; grid-template-columns: var(--lead-w) 1fr var(--right-w); background: var(--canvas); border-bottom: 1px solid var(--strip); }
+  .lead { display: flex; align-items: center; gap: 8px; padding-left: 14px; background: var(--left); border-right: 1px solid var(--strip); }
+  .lead b { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lead b:nth-child(1) { background: #ff5f57; } .lead b:nth-child(2) { background: #febc2e; } .lead b:nth-child(3) { background: #28c840; }
+  .lead .ws { margin-left: 14px; font-size: 12px; font-weight: 600; color: var(--muted-fg); }
+  .tabs { display: flex; align-items: center; gap: 4px; padding: 0 8px; min-width: 0; }
+  .tab { height: 28px; padding: 0 12px; border-radius: 6px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500;
+         color: var(--muted-fg); white-space: nowrap; }
+  .tab.on { background: var(--tab-active); color: var(--fg); }
+  .tab .x { margin-left: 4px; opacity: .6; font-size: 13px; }
+  .tab svg, .rtabs svg, .side svg, .bar svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .rtop { display: flex; align-items: center; gap: 2px; padding: 0 10px; border-left: 1px solid var(--strip); background: var(--right); }
+  .rtabs { display: flex; gap: 2px; }
+  .rtabs span { width: 30px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--muted-fg); }
+  .rtabs span.on { background: var(--tab-active); color: var(--fg); }
+  .rtop .name { margin-left: 8px; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted-fg); }
+  .mid { display: grid; grid-template-columns: var(--left-w) 1fr var(--right-w); min-height: 0; }
+  /* The left sidebar: the project acme and its one worktree, main. */
+  .side { background: var(--left); border-right: 1px solid var(--strip); padding: 10px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow: hidden; }
+  .side.hidden { padding: 0; border: 0; visibility: hidden; }
+  .search { height: 28px; border-radius: 6px; background: var(--field); color: var(--muted-fg); font-size: 12px; display: flex; align-items: center; gap: 6px; padding: 0 9px; }
+  .proj { display: flex; align-items: center; gap: 6px; padding: 10px 6px 2px; font-size: 11.5px; font-weight: 600; color: var(--muted-fg); }
+  .proj .n { margin-left: auto; font-weight: 500; }
+  .card { border-radius: 8px; padding: 8px 10px; background: var(--card-on); border: 1px solid var(--card-border); }
+  .card .t { font-size: 13px; font-weight: 600; color: var(--fg); display: flex; align-items: center; gap: 6px; }
+  .card .s { margin-top: 4px; font-size: 11.5px; color: var(--muted-fg); display: flex; align-items: center; gap: 6px; }
+  .card .s .dot { width: 7px; height: 7px; border-radius: 50%; background: #e2c08d; }
+  .editor, .right { position: relative; min-width: 0; min-height: 0; }
+  .editor { background: var(--editor); }
+  .right { background: var(--right); border-left: 1px solid var(--strip); }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: transparent; }
+  .bar { display: flex; align-items: center; gap: 16px; padding: 0 12px; font-size: 11.5px; color: var(--muted-fg); background: var(--canvas); border-top: 1px solid var(--strip); }
+  .bar span { display: flex; align-items: center; gap: 5px; }
+  .bar svg { width: 12px; height: 12px; }
+  .bar .r { margin-left: auto; }
+</style>
+</head>
+<body>
+<script type="module">
+import * as D from './demo-data.mjs'
+
+const q = new URLSearchParams(location.search)
+const scene = q.get('scene') || 'cover'
+const frameNo = Number(q.get('frame') || 0)
+const gif = scene === 'demo'
+const theme = q.get('theme') === 'light' ? 'light' : 'dark'
+const [W, H] = gif ? [960, 600] : [1600, 1000]
+
+// The --orca-* variables Orca sets on a plugin page, and the colors of the window around them (Orca's own tokens).
+const ORCA = {
+  dark: {
+    background: '#0a0a0a', foreground: '#f0f0f0', card: '#171717', 'card-foreground': '#f0f0f0', popover: '#171717', 'popover-foreground': '#f0f0f0',
+    primary: '#e5e5e5', 'primary-foreground': '#171717', secondary: '#262626', 'secondary-foreground': '#f0f0f0', muted: '#262626',
+    'muted-foreground': '#acacac', accent: '#404040', 'accent-foreground': '#f0f0f0', destructive: '#f87171', border: '#272727', input: '#3a3a3a',
+    ring: '#737373', 'editor-surface': '#1e1e1e', 'floating-border': '#383838', 'menu-separator': '#2f2f2f', radius: '0.625rem'
+  },
+  light: {
+    background: '#ffffff', foreground: '#0a0a0a', card: '#ffffff', 'card-foreground': '#0a0a0a', popover: '#ffffff', 'popover-foreground': '#0a0a0a',
+    primary: '#171717', 'primary-foreground': '#fafafa', secondary: '#f5f5f5', 'secondary-foreground': '#171717', muted: '#f5f5f5',
+    'muted-foreground': '#696969', accent: '#f5f5f5', 'accent-foreground': '#171717', destructive: '#dc2626', border: '#e5e5e5', input: '#e5e5e5',
+    ring: '#a1a1a1', 'editor-surface': '#ffffff', 'floating-border': '#dbdbdb', 'menu-separator': '#ededed', radius: '0.625rem'
+  }
+}[theme]
+const FONTS = '--orca-font-sans:-apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;--orca-font-mono:"SF Mono",Menlo,monospace;'
+const CHROME = {
+  dark: { canvas: '#111111', left: '#1c1c1c', right: '#0a0a0a', editor: '#0a0a0a', fg: '#f0f0f0', 'muted-fg': '#acacac', strip: '#262626',
+    'tab-active': '#2a2a2a', field: '#262626', 'card-on': '#2c2c2c', 'card-border': '#3a3a3a' },
+  light: { canvas: '#f5f5f5', left: '#f5f5f5', right: '#ffffff', editor: '#ffffff', fg: '#0a0a0a', 'muted-fg': '#696969', strip: '#e5e5e5',
+    'tab-active': '#e6e6e6', field: '#ebebeb', 'card-on': '#ffffff', 'card-border': '#e0e0e0' }
+}[theme]
+const root = document.documentElement.style
+root.width = W + 'px'
+root.height = H + 'px'
+document.body.style.cssText = `width:${W}px;height:${H}px`
+for (const [k, v] of Object.entries(CHROME)) root.setProperty('--' + k, v)
+// The demo GIF is a smaller window with the left sidebar closed, as Orca shows it: the traffic lights, then the tabs.
+root.setProperty('--left-w', gif ? '0px' : '208px')
+root.setProperty('--lead-w', gif ? '76px' : '208px')
+root.setProperty('--right-w', gif ? '300px' : '380px')
+
+// The stored values of the scene: the layout of branch and tag names, the width of their column, the active repo.
+const SCENES = {
+  cover: { store: { graphRefLayout: 'column', graphRefWidth: 220 } },
+  'commit-graph': { store: { graphRefLayout: 'column', graphRefWidth: 120, diffMode: 'inline' } },
+  repositories: { store: { graphRefLayout: 'column', graphRefWidth: 220 } },
+  'with-message': { store: { graphRefLayout: 'message', graphRefWidth: 220, diffMode: 'inline' } },
+  demo: { store: { graphRefLayout: 'column', graphRefWidth: 150 } }
+}
+const setup = SCENES[scene] || SCENES.cover
+// The panel keeps a snapshot in localStorage; each render starts without one.
+try { localStorage.clear() } catch (e) { /* no storage: nothing to clear */ }
+const worker = GitLanesDemo.worker = GitLanesDemo.createWorker(D, {
+  active: 'web',
+  store: { ...setup.store, ['active:' + D.WORKSPACE.id]: 'web', bottomHeight: gif ? 220 : 330, avatarPhotos: 'no' }
+})
+
+const ICON = {
+  term: '<svg viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>',
+  branch: '<svg viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>',
+  files: '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>'
+}
+document.body.insertAdjacentHTML('beforeend', `<div class="win">
+  <div class="top">
+    <div class="lead"><b></b><b></b><b></b>${gif ? '' : `<span class="ws">acme</span>`}</div>
+    <div class="tabs">
+      <span class="tab">${ICON.term}Terminal</span>
+      <span class="tab on">${ICON.branch}Commit Graph _ acme.gitlanes<span class="x">×</span></span>
+    </div>
+    <div class="rtop"><span class="rtabs"><span>${ICON.files}</span><span>${ICON.search}</span><span class="on">${ICON.branch}</span><span>${ICON.check}</span></span><span class="name">GitLanes</span></div>
+  </div>
+  <div class="mid">
+    <div class="side${gif ? ' hidden' : ''}">
+      <div class="search">${ICON.search}Search worktrees<span style="margin-left:auto">${ICON.plus}</span></div>
+      <div class="proj">${ICON.folder}acme<span class="n">1</span></div>
+      <div class="card"><div class="t">main</div><div class="s">${ICON.branch}main<span class="dot"></span>4 changes</div></div>
+    </div>
+    <div class="editor"><iframe id="editor" title="Commit Graph"></iframe></div>
+    <div class="right"><iframe id="panel" title="GitLanes"></iframe></div>
+  </div>
+  <div class="bar"><span>${ICON.branch}main</span><span>acme</span><span class="r">GitLanes</span><span>UTF-8</span><span>LF</span></div>
+</div>`)
+
+/** Loads a page of the plugin, unchanged, with bridge.js and the --orca-* variables ahead of its own script. */
+async function load(frame, url, role) {
+  const html = await (await fetch(url)).text()
+  const vars = Object.entries(ORCA).map(([k, v]) => `--orca-${k}:${v};`).join('') + FONTS
+  const head = `<style>:root{${vars}}</style><script src="${new URL('bridge.js', location.href)}" data-role="${role}"><\/script>`
+  frame.srcdoc = html.replace(/<head>/i, '<head>' + head)
+  await new Promise((done) => frame.addEventListener('load', done, { once: true }))
+}
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
+/** Waits until `test` gives a truthy value, up to 15 s. */
+async function until(test, what) {
+  for (let i = 0; i < 300; i++) {
+    const v = test()
+    if (v) return v
+    await sleep(50)
+  }
+  throw new Error('timed out: ' + what)
+}
+const editorDoc = () => document.getElementById('editor').contentDocument
+const panelDoc = () => document.getElementById('panel').contentDocument
+const click = (doc, sel) => {
+  const el = typeof sel === 'string' ? doc.querySelector(sel) : sel
+  if (!el) throw new Error('missing: ' + sel)
+  el.dispatchEvent(new (doc.defaultView.MouseEvent)('click', { bubbles: true }))
+}
+const graphRows = () => editorDoc().querySelectorAll('.graph-pane .g-row').length
+const graphIdle = () => !editorDoc().querySelector('.graph-pane .note, .graph-pane .g-loading')
+const pane = () => editorDoc().querySelector('.graph-pane')
+const featured = () => D.history('web').featured
+
+async function graphReady(name) {
+  await until(() => graphRows() > 0 && graphIdle() && editorDoc().querySelector('#graphRepoPick span')?.textContent === name, 'graph of ' + name)
+}
+async function panelReady(name) {
+  await until(() => panelDoc().querySelector('#repoPick span')?.textContent === name && panelDoc().querySelector('#changes .row'), 'panel of ' + name)
+}
+async function closeDetails() {
+  click(editorDoc(), '.gi-close')
+  await until(() => editorDoc().querySelector('.graph-split.details-closed'), 'details closed')
+}
+async function selectFeatured() {
+  click(editorDoc(), `.g-row[data-hash="${featured()}"]`)
+  await until(() => editorDoc().querySelector('.graph-inspector .gi-diff table'), 'commit details')
+}
+/** Scrolls the list to `top` and waits for the scroll event the page listens to. */
+async function scrollList(top) {
+  const p = pane()
+  await new Promise((done) => {
+    p.addEventListener('scroll', () => done(), { once: true, capture: true })
+    p.scrollTop = top
+  })
+  await sleep(150)
+}
+
+async function run() {
+  await Promise.all([
+    load(document.getElementById('editor'), '../../editor/atlas-view.html', 'editor'),
+    load(document.getElementById('panel'), '../../panel/index.html', 'panel')
+  ])
+  await graphReady('web')
+  await panelReady('web')
+  if (scene === 'cover') await closeDetails()
+  if (scene === 'commit-graph' || scene === 'with-message') await selectFeatured()
+  if (scene === 'repositories') {
+    await closeDetails()
+    click(panelDoc(), '#repoPick')
+    await until(() => panelDoc().querySelector('#menu .repo-opt'), 'repo list')
+  }
+  if (scene === 'demo') await demo(frameNo)
+  // Fonts and the last render settle before the shot.
+  await document.fonts.ready
+  await sleep(300)
+  document.title = 'ready'
+}
+
+/** The steps of the demo GIF; frame n shows the window after step n. */
+async function demo(n) {
+  await closeDetails()
+  if (n < 1) return
+  // 1: the select of the Repositories row opens.
+  click(panelDoc(), '#repoPick')
+  await until(() => panelDoc().querySelector('#menu .repo-opt'), 'repo list')
+  if (n < 2) return
+  // 2: the pick moves to api.
+  const api = [...panelDoc().querySelectorAll('#menu .repo-opt')].find((o) => o.dataset.path === 'api')
+  api.focus()
+  if (n < 3) return
+  // 3: api is picked; the panel, the graph and its header select show api.
+  click(panelDoc(), api)
+  await graphReady('api')
+  await panelReady('api')
+  if (n < 4) return
+  // 4: the list scrolls down.
+  await scrollList(28 * 48)
+  if (n < 5) return
+  // 5: the list is at its end; the next commits load ("Loading commits…").
+  worker.holdMore(true)
+  await scrollList(pane().scrollHeight)
+  await until(() => editorDoc().querySelector('.graph-pane .g-loading'), 'loading row')
+  pane().scrollTop = pane().scrollHeight
+  await sleep(150)
+  if (n < 6) return
+  // 6: the next commits are there and the scroll goes on.
+  worker.holdMore(false)
+  await until(() => graphRows() > 120 && graphIdle(), 'next page')
+  await scrollList(pane().scrollTop + 28 * 9)
+}
+
+run().catch((e) => { document.title = 'error: ' + (e && e.message ? e.message : e) })
+</script>
+</body>
+</html>
