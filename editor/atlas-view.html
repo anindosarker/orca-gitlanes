@@ -371,10 +371,24 @@
     .graph-split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
     .graph-split.details-closed { grid-template-columns: 1fr; grid-template-rows: 1fr; }
   }
+  /* The list: the header row of the Column layout above the pane that scrolls, so the header never moves a row. */
+  .graph-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
   /* `position: relative` makes the pane the offsetParent of its rows, so the page reads the place of a row in the list. */
-  .graph-pane { position: relative; overflow-y: auto; border-right: 1px solid var(--line); }
+  .graph-pane { position: relative; overflow-y: auto; overflow-x: hidden; flex: 1; min-height: 0; }
   .graph-pane .g-loading { padding: 10px 14px; color: var(--dim); font-size: 12px; }
-  .graph-split.details-closed .graph-pane { border-right: 0; }
+  .graph-split.details-closed .graph-list { border-right: 0; }
+  /* The Column layout (D12): the cells graph, Branches / Tags and message start at the same place in every row. */
+  .g-head { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; height: 24px; flex: none; font-size: 11px; font-weight: 600;
+            color: var(--dim); border-bottom: 1px solid var(--line); user-select: none; }
+  .g-hc { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .g-hc.g-hmsg { flex: 1; min-width: 0; }
+  .g-hrefs { position: relative; overflow: visible; }
+  .g-hrefs .g-hname { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .g-resize { position: absolute; top: -4px; bottom: -4px; right: -8px; width: 8px; cursor: col-resize; z-index: 1; }
+  .g-resize:hover, body.g-resizing .g-resize { background: color-mix(in srgb, var(--orca-primary, #3794ff) 45%, transparent); }
+  body.g-resizing, body.g-resizing * { cursor: col-resize !important; user-select: none; }
+  .g-cell-graph { flex: none; display: flex; height: 28px; overflow: hidden; }
+  .g-cell-refs { flex: none; display: flex; align-items: center; gap: 4px; overflow: hidden; }
   .graph-inspector { overflow-y: auto; padding: 14px 16px 32px; }
   /* The close button stays at the top right while the content of the pane scrolls. */
   .graph-inspector .gi-close { position: sticky; top: 0; float: right; z-index: 2; margin: -6px -8px 4px 8px; padding: 0 8px;
@@ -397,6 +411,7 @@
   .g-badge.tag { border-color: #d19a66; color: #e5c07b; }
   .g-badge.other { border-style: dashed; color: var(--dim); }
   .g-badge.g-more { flex: none; font-family: inherit; color: inherit; cursor: pointer; }
+  .g-badge .g-ico { width: 10px; height: 10px; margin: 0 3px -1px 0; fill: none; stroke: currentColor; stroke-width: 1.5; vertical-align: baseline; }
   .g-badge.g-more:hover, .g-badge.g-more[aria-expanded="true"] { border-color: var(--orca-primary, #3794ff); }
   /* The list of every label of a row, under its "+N" chip. */
   .g-labels-list { position: fixed; z-index: 50; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px;
@@ -454,7 +469,10 @@ const freshAtlas = () => ({
   graphSelected: null, graphInfo: null, graphFiles: [], graphFilePath: null, graphFileDiff: null, graphLoading: false,
   rebaseBase: '', rebaseIsRoot: false, rebaseBranch: null, rebasePlan: [], rebaseLoading: false, rebaseBusy: false, rebaseNotice: null
 })
-const state = Object.assign({ lang: 'en', stub: null, info: null, pr: null, prDiffs: null, files: [], mode: 'split', workEditFull: false, editFile: null, hadConflicts: false, diffContext: {}, changeCursor: -1, diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null, token: 0 }, freshPr(), freshAtlas())
+// The layout of branch and tag names in the Commit Graph and the width of its column: one value for the plugin (D12).
+const GRAPH_REF_DEFAULT = 220, GRAPH_REF_MIN = 80, GRAPH_REF_MAX = 600
+const clampRefWidth = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(GRAPH_REF_MAX, Math.max(GRAPH_REF_MIN, n)) : GRAPH_REF_DEFAULT }
+const state = Object.assign({ graphRefLayout: 'column', graphRefWidth: GRAPH_REF_DEFAULT, lang: 'en', stub: null, info: null, pr: null, prDiffs: null, files: [], mode: 'split', workEditFull: false, editFile: null, hadConflicts: false, diffContext: {}, changeCursor: -1, diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null, token: 0 }, freshPr(), freshAtlas())
 
 let saveTimer = null
 let saveInFlight = null
@@ -498,6 +516,8 @@ const I18N_ZH = {
   'Copy Selection': '复制选中内容', 'Select All': '全选', 'Copy': '复制', 'Confirm': '确认', 'Cancel': '取消',
   'Branch name': '分支名', 'Tag name': '标签名', 'Close details': '关闭详情',
   'Show all branches and tags': '显示全部分支和标签', 'Branches and tags': '分支和标签',
+  'Column': '分栏', 'With message': '随消息', 'Branch and tag names': '分支和标签名称', 'Graph': '图谱', 'Branches / Tags': '分支 / 标签',
+  'Message': '消息', 'Drag to resize, double-click to reset': '拖动调整宽度，双击恢复',
   'Conversation': '讨论', 'Commits': '提交', 'Files changed': '文件变更', 'Open on GitHub': '在 GitHub 打开', 'Checkout': '检出分支',
   'Parents': '父提交', 'No commits match this query.': '没有匹配的提交。', 'Uncommitted': '未提交',
   'Truncated to first 5,000 lines.': '仅显示前 5,000 行。', 'No diff for this file.': '该文件无差异内容。',
@@ -1543,23 +1563,74 @@ function graphLabels(c) {
     return { name: text.replace(/^HEAD -> /, '').replace(/^tag: /, ''), kind }
   }).map((l, i) => [l, i]).sort((a, b) => LABEL_ORDER[a[0].kind] - LABEL_ORDER[b[0].kind] || a[1] - b[1]).map(([l]) => l)
 }
-const graphChipHTML = (l, tag = 'span') => `<${tag} class="g-badge ${l.kind}" title="${esc(l.name)}">${esc(l.name)}</${tag}>`
-/** The labels of a row: the first 3, then a chip "+N" for the others, which lists them all. */
-function graphRowLabelsHTML(c) {
+// The icon of a chip: a branch for the current and the local branches, a cloud for a remote branch, a tag, a dot for others.
+const LABEL_ICONS = {
+  branch: '<circle cx="4" cy="3" r="1.6"/><circle cx="4" cy="13" r="1.6"/><circle cx="12" cy="5" r="1.6"/><path d="M4 4.6v6.8M12 6.6c0 3-8 2.4-8 4.8"/>',
+  remote: '<path d="M4.5 12.5h7.2a2.8 2.8 0 0 0 .3-5.6A4 4 0 0 0 4.3 6.4 3 3 0 0 0 4.5 12.5z"/>',
+  tag: '<path d="M2 2.5h5.6l6.4 6.4-5.1 5.1-6.4-6.4z"/><circle cx="5" cy="5.5" r="1"/>',
+  ref: '<circle cx="8" cy="8" r="3"/>'
+}
+const LABEL_ICON_OF = { head: 'branch', local: 'branch', remote: 'remote', tag: 'tag', other: 'ref' }
+/** The color of the lane of a row, for its chips; a search result has no lanes. */
+const graphRowColor = (idx) => { const g = state.graphLanes[idx]; return g ? GRAPH_COLORS[(g.color || 0) % GRAPH_COLORS.length] : '' }
+/** A chip: the icon of its kind and its name; the border and the text in the color of its row's lane (the current branch keeps its mark). */
+function graphChipHTML(l, tag = 'span', color = '') {
+  const icon = LABEL_ICON_OF[l.kind] || 'ref'
+  const style = color && l.kind !== 'head' ? ` style="border-color:${color};color:${color}"` : ''
+  return `<${tag} class="g-badge ${l.kind}" title="${esc(l.name)}"${style}>` +
+    `<svg class="g-ico" data-icon="${icon}" viewBox="0 0 16 16" aria-hidden="true">${LABEL_ICONS[icon]}</svg>${esc(l.name)}</${tag}>`
+}
+// The width of a chip without a read of the layout (the smoke test has none): about 6 px a character at 10.5 px, its icon, padding and border.
+const CHIP_GAP = 4, MORE_CHIP_W = 30
+const chipWidth = (l) => l.name.length * 6 + 29
+/** How many labels show in a column `width` px wide: those that fit with room for "+N"; one always shows. */
+function fitLabels(labels, width) {
+  const room = width - 4
+  let used = 0, n = 0
+  for (; n < labels.length; n++) {
+    const w = chipWidth(labels[n]) + (n ? CHIP_GAP : 0)
+    if (used + w + (n < labels.length - 1 ? CHIP_GAP + MORE_CHIP_W : 0) > room) break
+    used += w
+  }
+  return Math.min(labels.length, Math.max(1, n))
+}
+/** The chips of a row: in the Column layout as many as fit, else the first 3; then a chip "+N" for the others, which lists them all. */
+function graphRowChipsHTML(c, idx) {
   const labels = graphLabels(c)
   if (!labels.length) return ''
-  const rest = labels.length - GRAPH_LABELS_SHOWN
+  const shown = state.graphRefLayout === 'column' ? fitLabels(labels, state.graphRefWidth) : GRAPH_LABELS_SHOWN
+  const rest = labels.length - shown
+  const color = graphRowColor(idx)
   const more = rest > 0
     ? `<button class="g-badge g-more" data-act="graphLabelsMore" data-hash="${esc(c.hash)}" aria-haspopup="true" aria-expanded="${state.graphLabelsOpen === c.hash}" title="${esc(tr('Show all branches and tags'))}">+${rest}</button>`
     : ''
-  return `<span class="g-badges">${labels.slice(0, GRAPH_LABELS_SHOWN).map((l) => graphChipHTML(l)).join('')}${more}</span>`
+  return labels.slice(0, shown).map((l) => graphChipHTML(l, 'span', color)).join('') + more
+}
+/** The With message layout: the chips before the message. */
+function graphRowLabelsHTML(c, idx) {
+  const chips = graphRowChipsHTML(c, idx)
+  return chips ? `<span class="g-badges">${chips}</span>` : ''
+}
+/** The width of the graph cell in the Column layout: the widest lane drawing of the loaded commits (graphLaneSVG). */
+function graphCellWidth() {
+  let lanes = 1
+  for (const g of state.graphLanes) if (g && g.width > lanes) lanes = g.width
+  return Math.max(44, lanes * 12 + 6)
+}
+/** The header row of the Column layout; the right edge of "Branches / Tags" sets the width of the column. */
+function graphHeadHTML(graphW) {
+  return `<div class="g-head"><span class="g-hc g-hgraph" style="width:${graphW}px">${esc(tr('Graph'))}</span>` +
+    `<span class="g-hc g-hrefs" style="width:${state.graphRefWidth}px"><span class="g-hname">${esc(tr('Branches / Tags'))}</span>` +
+    `<span class="g-resize" role="separator" aria-orientation="vertical" aria-valuenow="${state.graphRefWidth}" aria-valuemin="${GRAPH_REF_MIN}" aria-valuemax="${GRAPH_REF_MAX}" title="${esc(tr('Drag to resize, double-click to reset'))}"></span></span>` +
+    `<span class="g-hc g-hmsg">${esc(tr('Message'))}</span></div>`
 }
 /** The open list of every label of one row; afterGraphRender puts it under the chip. */
 function graphLabelsListHTML() {
-  const c = state.graphLabelsOpen && state.graphCommits.find((x) => x.hash === state.graphLabelsOpen)
-  if (!c) return ''
+  const idx = state.graphLabelsOpen ? state.graphCommits.findIndex((x) => x.hash === state.graphLabelsOpen) : -1
+  if (idx < 0) return ''
+  const color = graphRowColor(idx)
   return `<div class="g-labels-list" id="graphLabelsList" role="list" aria-label="${esc(tr('Branches and tags'))}">` +
-    graphLabels(c).map((l) => graphChipHTML(l, 'div').replace('<div ', '<div role="listitem" ')).join('') + '</div>'
+    graphLabels(state.graphCommits[idx]).map((l) => graphChipHTML(l, 'div', color).replace('<div ', '<div role="listitem" ')).join('') + '</div>'
 }
 /** Closes the list of labels with no render, so a click that closes it still reaches the element under it. */
 function closeGraphLabels() {
@@ -1626,17 +1697,22 @@ function graphPageHTML() {
   const showDetails = !state.graphDetailsClosed || !!state.graphPrompt
   // More than one repo: the repo name is a select; one repo: the plain name, as before.
   const repoHTML = graphRepos().length ? ' · ' + graphRepoPickHTML() : repo ? ' · ' + esc(repo) : ''
+  const column = state.graphRefLayout === 'column'
+  const graphW = graphCellWidth()
   let h = `<div class="graph-shell">${graphRepoListHTML()}${graphLabelsListHTML()}<div class="atlas-bar">` +
     `<span class="path-title">${esc(tr('Commit Graph'))}${repoHTML}</span>` +
     `<input class="search" id="graphQuery" style="width:260px" value="${esc(state.graphQuery)}" placeholder="${esc(tr('Search commits (message, @author, file:, change:, #sha)…'))}" />` +
     `<span class="seg"><button data-act="graphScope" data-all="1" class="${!refCnt && state.graphAll ? 'on' : ''}">${esc(tr('All branches'))}</button>` +
     `<button data-act="graphScope" data-all="0" class="${!refCnt && !state.graphAll ? 'on' : ''}">${esc(tr('Current branch'))}</button></span>` +
     `<span class="ref-pop-wrap"><button class="btn${refCnt ? ' primary' : ''}" data-act="graphRefToggle">${esc(tr('Refs'))}${refCnt ? ` (${refCnt})` : ''}</button>${graphRefsPopoverHTML()}</span>` +
+    `<span class="seg" title="${esc(tr('Branch and tag names'))}"><button data-act="graphRefLayout" data-layout="column" class="${column ? 'on' : ''}">${esc(tr('Column'))}</button>` +
+    `<button data-act="graphRefLayout" data-layout="message" class="${column ? '' : 'on'}">${esc(tr('With message'))}</button></span>` +
     `<button class="btn" data-act="graphRefresh">${esc(tr('Refresh'))}</button>` +
     `<span class="grow"></span>` +
     `<span class="seg"><button data-mode="split" class="${state.mode === 'split' ? 'on' : ''}">${esc(tr('Split'))}</button>` +
     `<button data-mode="inline" class="${state.mode === 'inline' ? 'on' : ''}">${esc(tr('Inline'))}</button></span>` +
-    `</div><div class="graph-split${showDetails ? '' : ' details-closed'}"><div class="graph-pane">`
+    `</div><div class="graph-split${showDetails ? '' : ' details-closed'}"><div class="graph-list">` +
+    (column && state.graphCommits.length ? graphHeadHTML(graphW) : '') + `<div class="graph-pane">`
 
   if (state.graphLoading && !state.graphCommits.length) {
     h += `<div class="note">${esc(tr('Loading…'))}</div>`
@@ -1646,8 +1722,11 @@ function graphPageHTML() {
     state.graphCommits.forEach((c, idx) => {
       const sel = state.graphSelected === c.hash ? 'sel' : ''
       const lane = state.graphLanes[idx] ? graphLaneSVG(state.graphLanes[idx]) : ''
+      const cells = column
+        ? `<span class="g-cell-graph" style="width:${graphW}px">${lane}</span><span class="g-cell-refs" style="width:${state.graphRefWidth}px">${graphRowChipsHTML(c, idx)}</span>`
+        : `${lane}${graphRowLabelsHTML(c, idx)}`
       h += `<div class="g-row ${sel}" data-act="graphSelect" data-hash="${esc(c.hash)}" data-subject="${esc(c.subject || '')}" data-parent="${esc((c.parents && c.parents[0]) || '')}">` +
-        `${lane}${graphRowLabelsHTML(c)}` +
+        cells +
         `<span class="g-sub" title="${esc(c.message || c.subject)}" data-tip-interactive="1">${esc(c.subject)}</span>` +
         `<span class="g-author">${esc(c.author)}</span>` +
         `<span class="g-date">${esc(c.date || relTime(c.timestamp))}</span>` +
@@ -1660,8 +1739,8 @@ function graphPageHTML() {
       h += `<div style="padding:10px 14px"><button class="btn" data-act="graphMore">${esc(tr('Load more commits'))}</button></div>`
     }
   }
-  if (!showDetails) return h + '</div></div></div>'
-  h += `</div><div class="graph-inspector">` +
+  if (!showDetails) return h + '</div></div></div></div>'
+  h += `</div></div><div class="graph-inspector">` +
     `<button class="btn gi-close" data-act="graphCloseDetails" title="${esc(tr('Close details'))}" aria-label="${esc(tr('Close details'))}">×</button>`
   if (state.graphPrompt) {
     const p = state.graphPrompt
@@ -2100,6 +2179,61 @@ document.addEventListener('scroll', (e) => {
   if (state.graphLabelsOpen && t.scrollTop !== graphPaneTop) closeGraphLabels()
   checkGraphEnd()
 }, true)
+
+/* ---------- the layout of branch and tag names and the width of their column (D12) ----------
+   Stored with orca.storage, as diffMode is: one value for the plugin, so every tab and every workspace has it. */
+function setGraphRefLayout(v) {
+  if (v !== 'column' && v !== 'message') return
+  if (v !== state.graphRefLayout) { state.graphRefLayout = v; render() }
+  Promise.resolve(orca.storage.set('graphRefLayout', v)).catch(() => {})
+}
+function setGraphRefWidth(v) {
+  const w = clampRefWidth(v)
+  if (w !== state.graphRefWidth) { state.graphRefWidth = w; render() }
+  Promise.resolve(orca.storage.set('graphRefWidth', w)).catch(() => {})
+}
+/** Reads the stored layout and width; a change renders the tab again with no new load of the list. */
+async function readGraphRefPrefs(key) {
+  try {
+    if (!key || key === 'graphRefLayout') {
+      const v = await orca.storage.get('graphRefLayout')
+      if ((v === 'column' || v === 'message') && v !== state.graphRefLayout) { state.graphRefLayout = v; render() }
+    }
+    if (!key || key === 'graphRefWidth') {
+      const v = await orca.storage.get('graphRefWidth')
+      if (v != null && clampRefWidth(v) !== state.graphRefWidth && !graphRefDrag) { state.graphRefWidth = clampRefWidth(v); render() }
+    }
+  } catch (e) { /* the layout on screen stays */ }
+}
+// The drag of the right edge of the header cell "Branches / Tags": the cells follow the pointer, the width is stored when the drag ends.
+let graphRefDrag = null
+document.addEventListener('mousedown', (e) => {
+  const edge = e.target.closest && e.target.closest('.g-resize')
+  if (!edge || e.button) return
+  e.preventDefault()
+  graphRefDrag = { x: e.clientX, from: state.graphRefWidth, now: state.graphRefWidth }
+  document.body.classList.add('g-resizing')
+})
+document.addEventListener('mousemove', (e) => {
+  if (!graphRefDrag) return
+  const w = clampRefWidth(graphRefDrag.from + e.clientX - graphRefDrag.x)
+  if (w === graphRefDrag.now) return
+  graphRefDrag.now = w
+  document.querySelectorAll('.g-cell-refs, .g-hrefs').forEach((el) => { el.style.width = w + 'px' })
+})
+function endGraphRefDrag() {
+  if (!graphRefDrag) return
+  const { from, now } = graphRefDrag
+  graphRefDrag = null
+  document.body.classList.remove('g-resizing')
+  if (now !== from) setGraphRefWidth(now)
+}
+document.addEventListener('mouseup', endGraphRefDrag)
+window.addEventListener('blur', endGraphRefDrag)
+document.addEventListener('dblclick', (e) => { if (e.target.closest && e.target.closest('.g-resize')) setGraphRefWidth(GRAPH_REF_DEFAULT) })
+if (orca.storage && typeof orca.storage.onDidChange === 'function') {
+  orca.storage.onDidChange((c) => { if (c && (c.key === 'graphRefLayout' || c.key === 'graphRefWidth')) readGraphRefPrefs(c.key) })
+}
 
 /** Puts the open list under the select (fixed, so the header never clips it) and keeps the keyboard focus. */
 function afterGraphRender(hadFocus) {
@@ -2876,6 +3010,7 @@ document.addEventListener('click', async (e) => {
     if (a === 'graphRefresh') { graphFromTop(); loadGraphData(state.token); return }
     if (a === 'graphMore') { loadMoreGraph(); return }
     // The chip "+N" opens the list of every label of its row; it does not select the commit.
+    if (a === 'graphRefLayout') { setGraphRefLayout(act_.dataset.layout); return }
     if (a === 'graphLabelsMore') { state.graphLabelsOpen = state.graphLabelsOpen === act_.dataset.hash ? null : act_.dataset.hash; render(); return }
     if (a === 'graphSelect') { state.graphDetailsClosed = false; selectGraphCommit(act_.dataset.hash, state.token); return }
     if (a === 'graphCloseDetails') { closeGraphDetails(); return }
@@ -3232,6 +3367,7 @@ function parseStub(text) {
 
 // Not awaited: the saved mode and language setting are conveniences and must never hold up the first paint.
 Promise.resolve(orca.storage.get('diffMode')).then((m) => { if (m === 'split' || m === 'inline') { state.mode = m; render() } }).catch(() => {})
+readGraphRefPrefs()
 if (orca.settings && orca.settings.get) {
   Promise.resolve(orca.settings.get('uiLanguage')).then((v) => { state.lang = resolveLang(v); render() }).catch(() => {})
   if (orca.settings.onDidChange) orca.settings.onDidChange((ev) => { if (ev && ev.key === 'uiLanguage') { state.lang = resolveLang(ev.value); render() } })
