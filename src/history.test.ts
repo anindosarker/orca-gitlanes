@@ -11,7 +11,7 @@ const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, 
 
 test('parses log records with refs and stash list rows', () => {
   const log = parseLog(
-    'a'.repeat(40) + '\x1fabc1234\x1fAda\x1f2 hours ago\x1fHEAD -> main, origin/main\x1f' + 'b'.repeat(40) + '\x1fFix bug\x1e\n' +
+    'a'.repeat(40) + '\x1fabc1234\x1fAda\x1f2 hours ago\x1fHEAD -> refs/heads/main, refs/remotes/origin/main\x1f' + 'b'.repeat(40) + '\x1fFix bug\x1e\n' +
       'b'.repeat(40) + '\x1fdef5678\x1fBob\x1f3 days ago\x1f\x1f\x1fInitial\x1e\n'
   )
   assert.equal(log.length, 2)
@@ -26,6 +26,24 @@ test('parses log records with refs and stash list rows', () => {
   )
   assert.deepEqual(stashes.map((s) => [s.index, s.message]), [[0, 'wip: login'], [1, 'abc1234 msg']])
   assert.deepEqual(stashes.map((s) => s.hash), ['a'.repeat(40), 'b'.repeat(40)])
+})
+
+const record = (labels: string) => 'a'.repeat(40) + '\x1fabc1234\x1fAda\x1f2 hours ago\x1f' + labels + '\x1f\x1fSubject\x1e\n'
+
+test('parseLog gives the kind of each label in the order of refs, and refs keeps the short texts', () => {
+  const [c] = parseLog(record(
+    'HEAD -> refs/heads/main, refs/heads/feature/x, refs/remotes/origin/main, refs/remotes/origin/HEAD, tag: refs/tags/v1.0.0, refs/stash'
+  ))
+  assert.deepEqual(c.refs, ['HEAD -> main', 'feature/x', 'origin/main', 'origin/HEAD', 'tag: v1.0.0', 'refs/stash'])
+  assert.deepEqual(c.refKinds, ['head', 'local', 'remote', 'remote', 'tag', 'other'])
+})
+
+test('parseLog: a detached HEAD is the kind head, and a commit with no label has empty refs and refKinds', () => {
+  const [detached] = parseLog(record('HEAD, refs/heads/main'))
+  assert.deepEqual(detached.refs, ['HEAD', 'main'])
+  assert.deepEqual(detached.refKinds, ['head', 'local'])
+  const [bare] = parseLog(record(''))
+  assert.deepEqual([bare.refs, bare.refKinds], [[], []])
 })
 
 test('refuses commit ids and stash indexes that are not plain', () => {

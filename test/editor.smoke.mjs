@@ -1374,5 +1374,83 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   t.w.close()
 }
 
+// ---- Repo Atlas: every branch label of a Commit Graph row, with a "+N" chip for the rest (D13) ----
+{
+  const H2 = 'b'.repeat(40), H3 = 'c'.repeat(40)
+  const commits = [
+    { hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', refs: ['origin/main', 'tag: v1', 'feature/x', 'HEAD -> main'], refKinds: ['remote', 'tag', 'local', 'head'], parents: [H2], subject: 'Fix price' },
+    { hash: H2, short: 'bbbbbbb', author: 'Bob', date: '2 hours ago', refs: ['feature/y', 'origin/feature/y', 'tag: v0'], refKinds: ['local', 'remote', 'tag'], parents: [H3], subject: 'Add cart' },
+    { hash: H3, short: 'ccccccc', author: 'Cy', date: '3 hours ago', refs: [], refKinds: [], parents: [], subject: 'Init' }
+  ]
+  const ref = (name, category) => ({ id: name, name, category })
+  const labelTab = (lang) => mount({
+    files: [{ path: 'src/a.ts', status: 'M', added: 2, removed: 1 }], lang,
+    extra: {
+      'scm.log': () => ({ commits, graph: commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 })) }),
+      'scm.searchCommits': () => ({
+        items: [{ hash: HASH, short: 'aaaaaaa', author: 'Ada', email: 'a@x.io', timestamp: 1700000000, parents: [], subject: 'Fix price',
+          refs: [ref('origin/main', 'remote branches'), ref('v1', 'tags'), ref('feature/x', 'branches'), ref('main', 'branches')] }],
+        hasMore: false
+      }),
+      'scm.commitInfo': (i) => { const c = commits.find((x) => x.hash === i.hash); return { ...c, email: 'a@x.io', timestamp: 1700000000, message: c.subject } }
+    }
+  })
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
+  const t = labelTab()
+  await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })); await settle()
+  const d = t.d
+  const row = (h) => d.querySelector('.g-row[data-hash="' + h + '"]')
+  const chips = (h) => [...row(h).querySelectorAll('.g-badge:not(.g-more)')]
+  const more = (h) => row(h).querySelector('.g-more')
+  const esc = async () => { d.body.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle() }
+  check(chips(HASH).map((c) => c.textContent).join() === 'main,feature/x,origin/main' && more(HASH)?.textContent === '+1',
+    'a row with 4 labels shows main, feature/x, origin/main and a chip +1: ' + row(HASH).querySelector('.g-badges')?.textContent)
+  const [main, fx, om] = chips(HASH)
+  check(main.classList.contains('head') && fx.classList.contains('local') && !fx.classList.contains('remote') && om.classList.contains('remote'),
+    'the local branch feature/x has the look of a local branch, origin/main of a remote branch, main of the current branch')
+  check(chips(HASH).every((c) => c.title === c.textContent) && /\.g-badge \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis/.test(d.querySelector('style').textContent),
+    'each chip has its full name as its title and is cut with an ellipsis')
+  check(more(HASH).title === 'Show all branches and tags', 'the chip +N has the tooltip Show all branches and tags')
+  check(chips(H2).length === 3 && !more(H2) && chips(H3).length === 0 && !more(H3), 'a row with 3 labels or fewer shows no +N chip')
+
+  await t.click('.g-row[data-hash="' + H2 + '"]'); await settle()
+  check(d.querySelector('.g-row.sel')?.dataset.hash === H2, 'a click on the second row selects it')
+  await t.click('.g-row[data-hash="' + HASH + '"] .g-more'); await settle()
+  const list = () => d.getElementById('graphLabelsList')
+  check([...(list()?.querySelectorAll('.g-badge') || [])].map((c) => c.textContent + ':' + c.className.split(' ')[1]).join() === 'main:head,feature/x:local,origin/main:remote,v1:tag',
+    'a click on +1 lists the 4 labels of the row, one in each line, with their kinds: ' + list()?.textContent)
+  check(d.querySelector('.g-row.sel')?.dataset.hash === H2 && d.querySelector('.graph-inspector .subject')?.textContent === 'Add cart' && more(HASH).getAttribute('aria-expanded') === 'true',
+    'a click on +1 does not change the selected commit')
+  await esc()
+  check(!list() && d.querySelector('.graph-inspector') !== null && d.querySelector('.g-row.sel')?.dataset.hash === H2, 'Escape closes the list of labels and leaves the details pane as it is')
+  await esc()
+  check(!d.querySelector('.graph-inspector'), 'a second Escape closes the details pane (D6)')
+
+  // A click outside the list, a scroll of the list of commits and the next load of the list close it.
+  await t.click('.g-row[data-hash="' + HASH + '"] .g-more'); await settle()
+  d.querySelector('.atlas-bar').dispatchEvent(new t.w.MouseEvent('mousedown', { bubbles: true })); await settle()
+  check(!list(), 'a click outside the list closes it')
+  await t.click('.g-row[data-hash="' + HASH + '"] .g-more'); await settle()
+  const pane = d.querySelector('.graph-pane')
+  pane.scrollTop = 20; pane.dispatchEvent(new t.w.Event('scroll')); await settle()
+  check(!list(), 'a scroll of the list of commits closes it')
+  await t.click('.g-row[data-hash="' + HASH + '"] .g-more'); await settle()
+  check(!!list(), 'a second click on +1 opens the list again')
+  await t.click('[data-act="graphRefresh"]'); await settle()
+  check(!list(), 'the next load of the list closes it')
+
+  // A search result: the kinds come from the category of each label; the same +N rule.
+  const q = d.getElementById('graphQuery'); q.value = 'Fix'; q.dispatchEvent(new t.w.Event('input', { bubbles: true }))
+  q.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await settle()
+  check(t.calls.some(([n]) => n === 'scm.searchCommits') && chips(HASH).map((c) => c.textContent + ':' + c.className.split(' ')[1]).join() === 'feature/x:local,main:local,origin/main:remote' && more(HASH)?.textContent === '+1',
+    'a search result shows its chips with the kinds of their category and a chip +1: ' + row(HASH)?.querySelector('.g-badges')?.innerHTML)
+  t.w.close()
+
+  const zh = labelTab('zh-CN')
+  await zh.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })); await settle()
+  check(zh.d.querySelector('.g-more')?.title === '显示全部分支和标签', 'with the UI language Chinese the +N chip tooltip is 显示全部分支和标签')
+  zh.w.close()
+}
+
 console.log(errors.length ? errors.join('\n') : 'editor smoke OK')
 process.exit(errors.length ? 1 : 0)

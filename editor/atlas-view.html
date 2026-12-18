@@ -389,9 +389,20 @@
   .g-row .g-date { color: var(--dim); font-size: 11px; white-space: nowrap; flex: none; }
   .g-row .g-sha { font-family: var(--mono); font-size: 11px; color: var(--dim); flex: none; }
   .g-badges { display: inline-flex; gap: 4px; flex: none; max-width: 40%; overflow: hidden; }
-  .g-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 9px; white-space: nowrap; border: 1px solid var(--line); background: var(--hover); }
+  /* A label that the width cuts ends with "…"; its full name is its title. The "+N" chip never shrinks. */
+  .g-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 9px; white-space: nowrap; border: 1px solid var(--line); background: var(--hover);
+             flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .g-badge.head { border-color: #3b82f6; color: #7ab7ff; font-weight: 600; }
   .g-badge.remote { border-color: #a78bfa; color: #c4b5fd; }
+  .g-badge.tag { border-color: #d19a66; color: #e5c07b; }
+  .g-badge.other { border-style: dashed; color: var(--dim); }
+  .g-badge.g-more { flex: none; font-family: inherit; color: inherit; cursor: pointer; }
+  .g-badge.g-more:hover, .g-badge.g-more[aria-expanded="true"] { border-color: var(--orca-primary, #3794ff); }
+  /* The list of every label of a row, under its "+N" chip. */
+  .g-labels-list { position: fixed; z-index: 50; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px;
+                   max-width: 360px; max-height: 320px; overflow-y: auto; background: var(--orca-popover, var(--orca-background));
+                   border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 10px 28px rgba(0,0,0,.45); }
+  .g-labels-list .g-badge { max-width: 100%; }
   .gi-file { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border-radius: 5px; font-size: 12px; }
   .gi-file:hover { background: var(--hover); }
   .gi-file.sel { background: color-mix(in srgb, var(--orca-primary, #3794ff) 14%, transparent); }
@@ -434,6 +445,8 @@ const freshAtlas = () => ({
   // A load that shows another list starts at the top: while this is true, a render puts the list at its top.
   graphToTop: false,
   graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphPrompt: null,
+  // The hash of the row whose list of every label is open (its "+N" chip), or null.
+  graphLabelsOpen: null,
   // The user closed the commit details pane: no commit is selected until a click on a row.
   graphDetailsClosed: false,
   // The repo the Commit Graph tab shows: the active repo of its workspace (`scm.activeRepo`), which it follows.
@@ -484,6 +497,7 @@ const I18N_ZH = {
   'Copy Commit Message': '复制提交消息', 'Message copied.': '已复制提交消息。', 'Selection copied.': '已复制选中内容。',
   'Copy Selection': '复制选中内容', 'Select All': '全选', 'Copy': '复制', 'Confirm': '确认', 'Cancel': '取消',
   'Branch name': '分支名', 'Tag name': '标签名', 'Close details': '关闭详情',
+  'Show all branches and tags': '显示全部分支和标签', 'Branches and tags': '分支和标签',
   'Conversation': '讨论', 'Commits': '提交', 'Files changed': '文件变更', 'Open on GitHub': '在 GitHub 打开', 'Checkout': '检出分支',
   'Parents': '父提交', 'No commits match this query.': '没有匹配的提交。', 'Uncommitted': '未提交',
   'Truncated to first 5,000 lines.': '仅显示前 5,000 行。', 'No diff for this file.': '该文件无差异内容。',
@@ -1512,6 +1526,49 @@ function graphLaneSVG(g) {
   return s
 }
 
+/* ---------- the labels of a Commit Graph row (D13) ----------
+   `scm.log` gives the kind of each label in `refKinds`; a search result gives it in the `category` of each label. */
+const GRAPH_LABELS_SHOWN = 3
+const LABEL_ORDER = { head: 0, local: 1, remote: 2, tag: 3, other: 4 }
+const CATEGORY_KIND = { branches: 'local', 'remote branches': 'remote', tags: 'tag' }
+/** The kind of a label text with no kind from the worker: only the prefixes `HEAD` and `tag: ` say it. */
+const guessLabelKind = (text) => (text === 'HEAD' || text.startsWith('HEAD -> ') ? 'head' : text.startsWith('tag: ') ? 'tag' : 'local')
+/** Every label of a commit as `{ name, kind }`: the current branch, local branches, remote branches, tags, the others. */
+function graphLabels(c) {
+  const kinds = Array.isArray(c.refKinds) ? c.refKinds : []
+  return (c.refs || []).map((r, i) => {
+    if (r && typeof r === 'object') return { name: String(r.name || ''), kind: CATEGORY_KIND[r.category] || 'other' }
+    const text = String(r)
+    const kind = kinds[i] in LABEL_ORDER ? kinds[i] : guessLabelKind(text)
+    return { name: text.replace(/^HEAD -> /, '').replace(/^tag: /, ''), kind }
+  }).map((l, i) => [l, i]).sort((a, b) => LABEL_ORDER[a[0].kind] - LABEL_ORDER[b[0].kind] || a[1] - b[1]).map(([l]) => l)
+}
+const graphChipHTML = (l, tag = 'span') => `<${tag} class="g-badge ${l.kind}" title="${esc(l.name)}">${esc(l.name)}</${tag}>`
+/** The labels of a row: the first 3, then a chip "+N" for the others, which lists them all. */
+function graphRowLabelsHTML(c) {
+  const labels = graphLabels(c)
+  if (!labels.length) return ''
+  const rest = labels.length - GRAPH_LABELS_SHOWN
+  const more = rest > 0
+    ? `<button class="g-badge g-more" data-act="graphLabelsMore" data-hash="${esc(c.hash)}" aria-haspopup="true" aria-expanded="${state.graphLabelsOpen === c.hash}" title="${esc(tr('Show all branches and tags'))}">+${rest}</button>`
+    : ''
+  return `<span class="g-badges">${labels.slice(0, GRAPH_LABELS_SHOWN).map((l) => graphChipHTML(l)).join('')}${more}</span>`
+}
+/** The open list of every label of one row; afterGraphRender puts it under the chip. */
+function graphLabelsListHTML() {
+  const c = state.graphLabelsOpen && state.graphCommits.find((x) => x.hash === state.graphLabelsOpen)
+  if (!c) return ''
+  return `<div class="g-labels-list" id="graphLabelsList" role="list" aria-label="${esc(tr('Branches and tags'))}">` +
+    graphLabels(c).map((l) => graphChipHTML(l, 'div').replace('<div ', '<div role="listitem" ')).join('') + '</div>'
+}
+/** Closes the list of labels with no render, so a click that closes it still reaches the element under it. */
+function closeGraphLabels() {
+  if (!state.graphLabelsOpen) return
+  state.graphLabelsOpen = null
+  document.getElementById('graphLabelsList')?.remove()
+  document.querySelectorAll('.g-more[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'))
+}
+
 function graphRefsPopoverHTML() {
   if (!state.graphRefPopOpen) return ''
   const r = state.graphRefs || { branches: [], remoteBranches: [], tags: [] }
@@ -1569,7 +1626,7 @@ function graphPageHTML() {
   const showDetails = !state.graphDetailsClosed || !!state.graphPrompt
   // More than one repo: the repo name is a select; one repo: the plain name, as before.
   const repoHTML = graphRepos().length ? ' · ' + graphRepoPickHTML() : repo ? ' · ' + esc(repo) : ''
-  let h = `<div class="graph-shell">${graphRepoListHTML()}<div class="atlas-bar">` +
+  let h = `<div class="graph-shell">${graphRepoListHTML()}${graphLabelsListHTML()}<div class="atlas-bar">` +
     `<span class="path-title">${esc(tr('Commit Graph'))}${repoHTML}</span>` +
     `<input class="search" id="graphQuery" style="width:260px" value="${esc(state.graphQuery)}" placeholder="${esc(tr('Search commits (message, @author, file:, change:, #sha)…'))}" />` +
     `<span class="seg"><button data-act="graphScope" data-all="1" class="${!refCnt && state.graphAll ? 'on' : ''}">${esc(tr('All branches'))}</button>` +
@@ -1589,13 +1646,8 @@ function graphPageHTML() {
     state.graphCommits.forEach((c, idx) => {
       const sel = state.graphSelected === c.hash ? 'sel' : ''
       const lane = state.graphLanes[idx] ? graphLaneSVG(state.graphLanes[idx]) : ''
-      const refs = (c.refs || []).slice(0, 3).map((r) => {
-        const name = typeof r === 'string' ? r : r.name
-        const cls = /HEAD/.test(name) ? 'head' : (typeof r === 'object' && r.category === 'remote branches') || name.includes('/') ? 'remote' : ''
-        return `<span class="g-badge ${cls}">${esc(name)}</span>`
-      }).join('')
       h += `<div class="g-row ${sel}" data-act="graphSelect" data-hash="${esc(c.hash)}" data-subject="${esc(c.subject || '')}" data-parent="${esc((c.parents && c.parents[0]) || '')}">` +
-        `${lane}${refs ? `<span class="g-badges">${refs}</span>` : ''}` +
+        `${lane}${graphRowLabelsHTML(c)}` +
         `<span class="g-sub" title="${esc(c.message || c.subject)}" data-tip-interactive="1">${esc(c.subject)}</span>` +
         `<span class="g-author">${esc(c.author)}</span>` +
         `<span class="g-date">${esc(c.date || relTime(c.timestamp))}</span>` +
@@ -2007,11 +2059,15 @@ function readGraphPlace() {
 function keepGraphPlace(place) {
   const pane = document.querySelector('.graph-pane')
   if (!pane) return
-  if (state.graphToTop) { pane.scrollTop = 0; return }
-  if (!place) return
-  const row = place.hash ? [...pane.querySelectorAll('.g-row')].find((r) => r.dataset.hash === place.hash) : null
-  pane.scrollTop = row ? row.offsetTop - place.offset : place.top
+  if (state.graphToTop) pane.scrollTop = 0
+  else if (place) {
+    const row = place.hash ? [...pane.querySelectorAll('.g-row')].find((r) => r.dataset.hash === place.hash) : null
+    pane.scrollTop = row ? row.offsetTop - place.offset : place.top
+  }
+  graphPaneTop = pane.scrollTop
 }
+// The scrollTop a render gave the new list: the scroll event of that set is no scroll of the user.
+let graphPaneTop = 0
 // The worker caps one request (scm.log at 500 commits, scm.searchCommits at 200), so the list comes in pages:
 // a page asks with `skip` set to the commits before it and is appended. The worker lays out the lanes of a page
 // over the whole list above it.
@@ -2039,11 +2095,21 @@ function checkGraphEnd() {
 // A scroll event does not bubble, and the pane is new after each render: one capture listener on the document.
 document.addEventListener('scroll', (e) => {
   const t = e.target
-  if (t && t.classList && t.classList.contains('graph-pane')) checkGraphEnd()
+  if (!(t && t.classList && t.classList.contains('graph-pane'))) return
+  // A scroll of the list closes the list of labels of a row.
+  if (state.graphLabelsOpen && t.scrollTop !== graphPaneTop) closeGraphLabels()
+  checkGraphEnd()
 }, true)
 
 /** Puts the open list under the select (fixed, so the header never clips it) and keeps the keyboard focus. */
 function afterGraphRender(hadFocus) {
+  const labels = document.getElementById('graphLabelsList')
+  const chip = state.graphLabelsOpen && [...document.querySelectorAll('.g-more')].find((b) => b.dataset.hash === state.graphLabelsOpen)
+  if (labels && chip) {
+    const r = chip.getBoundingClientRect()
+    labels.style.left = Math.max(6, Math.min(r.left, window.innerWidth - labels.offsetWidth - 6)) + 'px'
+    labels.style.top = (r.bottom + 4) + 'px'
+  } else if (state.graphLabelsOpen) closeGraphLabels()
   const pick = document.getElementById('graphRepoPick')
   const list = document.getElementById('graphRepoList')
   if (pick && list) {
@@ -2075,6 +2141,7 @@ document.addEventListener('keydown', (e) => {
 // A click outside the open list closes it.
 document.addEventListener('mousedown', (e) => {
   if (state.graphRepoOpen && !(e.target.closest && e.target.closest('#graphRepoList, #graphRepoPick'))) closeGraphRepo(false)
+  if (state.graphLabelsOpen && !(e.target.closest && e.target.closest('#graphLabelsList, .g-more'))) closeGraphLabels()
 }, true)
 if (orca.plugin && typeof orca.plugin.on === 'function') {
   orca.plugin.on('scm.activeRepoChanged', (p) => {
@@ -2124,6 +2191,7 @@ async function loadGraphData(token, more) {
   if (graphNoRepo()) { state.graphLoading = false; render(); return }
   const seq = ++graphLoadSeq
   state.graphLoading = true
+  state.graphLabelsOpen = null
   render()
   try {
     const stale = () => token !== state.token || seq !== graphLoadSeq
@@ -2456,9 +2524,11 @@ document.addEventListener('contextmenu', (e) => {
 document.addEventListener('mousedown', (e) => { if (!e.target.closest('#cmenu')) closeMenu() })
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return
-  // An Escape that closes the menu or the discard question does not also close the commit details pane.
-  const busy = !!document.getElementById('cmenu') || !!state.discardAsk || !escapeClosesGraphDetails(e)
+  // An Escape that closes the menu, the list of labels of a row or the discard question does not also close the commit details pane.
+  const labels = !!state.graphLabelsOpen
+  const busy = !!document.getElementById('cmenu') || !!state.discardAsk || labels || !escapeClosesGraphDetails(e)
   closeMenu()
+  closeGraphLabels()
   if (state.discardAsk) { state.discardAsk = null; render() }
   if (!busy) closeGraphDetails()
 })
@@ -2805,6 +2875,8 @@ document.addEventListener('click', async (e) => {
     if (a === 'graphScope') { state.graphAll = act_.dataset.all === '1'; state.graphSelectedRefs = []; state.graphRefPopOpen = false; graphFromTop(); loadGraphData(state.token); return }
     if (a === 'graphRefresh') { graphFromTop(); loadGraphData(state.token); return }
     if (a === 'graphMore') { loadMoreGraph(); return }
+    // The chip "+N" opens the list of every label of its row; it does not select the commit.
+    if (a === 'graphLabelsMore') { state.graphLabelsOpen = state.graphLabelsOpen === act_.dataset.hash ? null : act_.dataset.hash; render(); return }
     if (a === 'graphSelect') { state.graphDetailsClosed = false; selectGraphCommit(act_.dataset.hash, state.token); return }
     if (a === 'graphCloseDetails') { closeGraphDetails(); return }
     if (a === 'graphSelectFile') { selectGraphFile(act_.dataset.path, state.graphSelected, state.token); return }

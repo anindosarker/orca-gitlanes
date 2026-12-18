@@ -97,10 +97,17 @@ declare module 'orca' {
     /** Relative, as `git log %ar` prints it ("3 hours ago"). */
     date: string
     subject: string
-    /** Branch and tag names pointing at this commit. */
+    /** Branch and tag names pointing at this commit, as `git log --decorate=short` prints them (`HEAD -> main`, `tag: v1`). */
     refs: string[]
+    /**
+     * The kind of each label of `refs`, in the same order: `head` (the current branch, or a detached `HEAD`), `local`,
+     * `remote` (also `origin/HEAD`), `tag`, `other` (any other ref, such as `refs/stash`).
+     */
+    refKinds?: ScmRefKind[]
     parents: string[]
   }
+
+  type ScmRefKind = 'head' | 'local' | 'remote' | 'tag' | 'other'
 
   /** One commit's slice of the graph: lane columns for the upper and lower half of its row. */
   interface ScmGraphRow {
@@ -712,7 +719,8 @@ declare module 'orca' {
     'scm.open': { input: { workspaceId: string; path: string }; output: { opened: true } }
     /** GitLens-style commit search supporting message:, author:/@, file:/path:, change:/~, and #sha. */
     'scm.searchCommits': {
-      input: { workspaceId: string; query: string; limit?: number }
+      /** `skip` pages past the cap of 200 (the Commit Graph tab). */
+      input: { workspaceId: string; query: string; limit?: number; skip?: number }
       output: { items: ScmHistoryItem[]; hasMore: boolean }
     }
     /** Single-file commit history with --follow rename tracking and line stats. */

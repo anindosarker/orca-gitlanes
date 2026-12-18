@@ -2129,7 +2129,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         'log',
         `--max-count=${s + n}`,
         `--format=${LOG_FORMAT}`,
-        '--decorate=short',
+        // Full ref names, so the kind of each label is read from its prefix; parseLog prints them short again.
+        '--decorate=full',
         // Children before parents, which the lane layout depends on.
         '--topo-order',
         ...revisions,
@@ -2245,7 +2246,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('scm.searchCommits', async (input) => {
     const { workspaceId, query, limit } = input
     // `skip` pages past the cap of 200, as `scm.log` pages past its cap; the Commit Graph tab sends it.
-    const skip = Math.max(Math.trunc(Number((input as { skip?: unknown }).skip)) || 0, 0)
+    const skip = Math.max(Math.trunc(Number(input.skip)) || 0, 0)
     const paged = (args: string[]) => (skip ? [args[0], `--skip=${skip}`, ...args.slice(1)] : args)
     const cwd = await folder(workspaceId)
     const parsed = parseSearchQuery(query)
@@ -2322,7 +2323,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     const { workspaceId: ws, rel, cwd } = await repoOf(workspaceId)
     // The workspace folder is a repo to pick only when the scan lists it.
     if (rel || (await scanOf(ws, cwd)).paths.includes('')) await setActive(ws, rel)
-    await openWorkspaceGraph(ws, all !== false)
+    // The mode as it came: with none the stub holds none, so a new tab shows all branches and an open tab keeps its own.
+    await openWorkspaceGraph(ws, typeof all === 'boolean' ? all : undefined)
     return { opened: true as const }
   })
 
