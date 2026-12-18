@@ -59,3 +59,5 @@ orca plugin validate .    # manifest & asset validation
 ## Attribution & License
 
 MIT License. Built upon and extended from the MIT-licensed [Hackoak/GitScope](https://github.com/Hackoak/GitScope) project; see [LICENSE](LICENSE).
+
+The icon is the Feather icon `git-branch` (MIT License), https://feathericons.com.
