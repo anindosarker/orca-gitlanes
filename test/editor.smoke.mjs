@@ -16,8 +16,10 @@ const diffText = [
   '\\ No newline at end of file'
 ].join('\n') + '\n'
 
-function mount({ stubText, path = null, files = [], diffs = {}, extra = {}, lang }) {
+function mount({ stubText, path = null, files = [], diffs = {}, extra = {}, lang, store = {} }) {
   const calls = []
+  // orca.storage: `store` holds the stored values; a write tells every onDidChange listener, as Orca does.
+  const storeFns = []
   const vc = new VirtualConsole()
   vc.on('jsdomError', (e) => errors.push(String(e.detail || e.message)))
   let onDoc
@@ -28,7 +30,11 @@ function mount({ stubText, path = null, files = [], diffs = {}, extra = {}, lang
       w.Element.prototype.scrollIntoView = function () { calls.push(['scrollIntoView', this.id]) }
       w.orca = {
         document: { onDidChange: (fn) => { onDoc = fn; return { dispose() {} } } },
-        storage: { get: async () => null, set: async (k, v) => { calls.push(['storage.set', k, v]) } },
+        storage: {
+          get: async (k) => (Object.hasOwn(store, k) ? store[k] : null),
+          set: async (k, v) => { calls.push(['storage.set', k, v]); store[k] = v; setTimeout(() => storeFns.forEach((f) => f({ key: k })), 0) },
+          onDidChange: (fn) => { storeFns.push(fn); return { dispose() {} } }
+        },
         settings: lang ? { get: async (k) => (k === 'uiLanguage' ? lang : null) } : undefined,
         plugin: {
           request: async (name, input) => {
@@ -46,7 +52,9 @@ function mount({ stubText, path = null, files = [], diffs = {}, extra = {}, lang
   })
   const w = dom.window
   return {
-    w, d: w.document, calls,
+    w, d: w.document, calls, store,
+    /** Another tab (or the worker) writes a stored value. */
+    stored: async (k, v) => { store[k] = v; storeFns.forEach((f) => f({ key: k })); await tick(); await tick() },
     open: async (text) => { onDoc({ version: 1, readOnly: true, content: { kind: 'text', text } }); await tick(); await tick(); await tick() },
     click: async (sel, n = 0) => { const el = w.document.querySelectorAll(sel)[n]; if (!el) { errors.push('missing: ' + sel); return } el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await tick(); await tick() }
   }
@@ -1383,8 +1391,8 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     { hash: H3, short: 'ccccccc', author: 'Cy', date: '3 hours ago', refs: [], refKinds: [], parents: [], subject: 'Init' }
   ]
   const ref = (name, category) => ({ id: name, name, category })
-  const labelTab = (lang) => mount({
-    files: [{ path: 'src/a.ts', status: 'M', added: 2, removed: 1 }], lang,
+  const labelTab = (lang, store) => mount({
+    files: [{ path: 'src/a.ts', status: 'M', added: 2, removed: 1 }], lang, store,
     extra: {
       'scm.log': () => ({ commits, graph: commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 })) }),
       'scm.searchCommits': () => ({
@@ -1396,59 +1404,197 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     }
   })
   const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
-  const t = labelTab()
-  await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })); await settle()
-  const d = t.d
-  const row = (h) => d.querySelector('.g-row[data-hash="' + h + '"]')
-  const chips = (h) => [...row(h).querySelectorAll('.g-badge:not(.g-more)')]
-  const more = (h) => row(h).querySelector('.g-more')
-  const esc = async () => { d.body.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle() }
-  check(chips(HASH).map((c) => c.textContent).join() === 'main,feature/x,origin/main' && more(HASH)?.textContent === '+1',
-    'a row with 4 labels shows main, feature/x, origin/main and a chip +1: ' + row(HASH).querySelector('.g-badges')?.textContent)
-  const [main, fx, om] = chips(HASH)
-  check(main.classList.contains('head') && fx.classList.contains('local') && !fx.classList.contains('remote') && om.classList.contains('remote'),
-    'the local branch feature/x has the look of a local branch, origin/main of a remote branch, main of the current branch')
-  check(chips(HASH).every((c) => c.title === c.textContent) && /\.g-badge \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis/.test(d.querySelector('style').textContent),
-    'each chip has its full name as its title and is cut with an ellipsis')
-  check(more(HASH).title === 'Show all branches and tags', 'the chip +N has the tooltip Show all branches and tags')
-  check(chips(H2).length === 3 && !more(H2) && chips(H3).length === 0 && !more(H3), 'a row with 3 labels or fewer shows no +N chip')
+  // The steps pass in the With message layout (the first 3 labels) and in the Column layout (D12) at a width where 3 of the 4 fit.
+  for (const store of [{ graphRefLayout: 'message' }, { graphRefLayout: 'column', graphRefWidth: 280 }]) {
+    const t = labelTab(undefined, store)
+    await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })); await settle()
+    const d = t.d
+    check(!!d.querySelector('.g-cell-refs') === (store.graphRefLayout === 'column'), 'the labels show in the ' + store.graphRefLayout + ' layout')
+    const row = (h) => d.querySelector('.g-row[data-hash="' + h + '"]')
+    const chips = (h) => [...row(h).querySelectorAll('.g-badge:not(.g-more)')]
+    const labelsText = (h) => row(h).textContent.replace(/(Fix price|Add cart|Init).*$/, '')
+    const more = (h) => row(h).querySelector('.g-more')
+    const esc = async () => { d.body.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle() }
+    check(chips(HASH).map((c) => c.textContent).join() === 'main,feature/x,origin/main' && more(HASH)?.textContent === '+1',
+      'a row with 4 labels shows main, feature/x, origin/main and a chip +1: ' + labelsText(HASH))
+    const [main, fx, om] = chips(HASH)
+    check(main.classList.contains('head') && fx.classList.contains('local') && !fx.classList.contains('remote') && om.classList.contains('remote'),
+      'the local branch feature/x has the look of a local branch, origin/main of a remote branch, main of the current branch')
+    check(chips(HASH).every((c) => c.title === c.textContent) && /\.g-badge \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis/.test(d.querySelector('style').textContent),
+      'each chip has its full name as its title and is cut with an ellipsis')
+    check(more(HASH).title === 'Show all branches and tags', 'the chip +N has the tooltip Show all branches and tags')
+    check(chips(H2).length === 3 && !more(H2) && chips(H3).length === 0 && !more(H3), 'a row with 3 labels or fewer shows no +N chip')
 
-  await t.click('.g-row[data-hash="' + H2 + '"]'); await settle()
-  check(d.querySelector('.g-row.sel')?.dataset.hash === H2, 'a click on the second row selects it')
-  await t.click('.g-row[data-hash="' + HASH + '"] .g-more'); await settle()
-  const list = () => d.getElementById('graphLabelsList')
-  check([...(list()?.querySelectorAll('.g-badge') || [])].map((c) => c.textContent + ':' + c.className.split(' ')[1]).join() === 'main:head,feature/x:local,origin/main:remote,v1:tag',
-    'a click on +1 lists the 4 labels of the row, one in each line, with their kinds: ' + list()?.textContent)
-  check(d.querySelector('.g-row.sel')?.dataset.hash === H2 && d.querySelector('.graph-inspector .subject')?.textContent === 'Add cart' && more(HASH).getAttribute('aria-expanded') === 'true',
-    'a click on +1 does not change the selected commit')
-  await esc()
-  check(!list() && d.querySelector('.graph-inspector') !== null && d.querySelector('.g-row.sel')?.dataset.hash === H2, 'Escape closes the list of labels and leaves the details pane as it is')
-  await esc()
-  check(!d.querySelector('.graph-inspector'), 'a second Escape closes the details pane (D6)')
+    await t.click('.g-row[data-hash="' + H2 + '"]'); await settle()
+    check(d.querySelector('.g-row.sel')?.dataset.hash === H2, 'a click on the second row selects it')
+    await t.click('.g-row[data-hash="' + HASH + '"] .g-more'); await settle()
+    const list = () => d.getElementById('graphLabelsList')
+    check([...(list()?.querySelectorAll('.g-badge') || [])].map((c) => c.textContent + ':' + c.className.split(' ')[1]).join() === 'main:head,feature/x:local,origin/main:remote,v1:tag',
+      'a click on +1 lists the 4 labels of the row, one in each line, with their kinds: ' + list()?.textContent)
+    check(d.querySelector('.g-row.sel')?.dataset.hash === H2 && d.querySelector('.graph-inspector .subject')?.textContent === 'Add cart' && more(HASH).getAttribute('aria-expanded') === 'true',
+      'a click on +1 does not change the selected commit')
+    await esc()
+    check(!list() && d.querySelector('.graph-inspector') !== null && d.querySelector('.g-row.sel')?.dataset.hash === H2, 'Escape closes the list of labels and leaves the details pane as it is')
+    await esc()
+    check(!d.querySelector('.graph-inspector'), 'a second Escape closes the details pane (D6)')
 
-  // A click outside the list, a scroll of the list of commits and the next load of the list close it.
-  await t.click('.g-row[data-hash="' + HASH + '"] .g-more'); await settle()
-  d.querySelector('.atlas-bar').dispatchEvent(new t.w.MouseEvent('mousedown', { bubbles: true })); await settle()
-  check(!list(), 'a click outside the list closes it')
-  await t.click('.g-row[data-hash="' + HASH + '"] .g-more'); await settle()
-  const pane = d.querySelector('.graph-pane')
-  pane.scrollTop = 20; pane.dispatchEvent(new t.w.Event('scroll')); await settle()
-  check(!list(), 'a scroll of the list of commits closes it')
-  await t.click('.g-row[data-hash="' + HASH + '"] .g-more'); await settle()
-  check(!!list(), 'a second click on +1 opens the list again')
-  await t.click('[data-act="graphRefresh"]'); await settle()
-  check(!list(), 'the next load of the list closes it')
+    // A click outside the list, a scroll of the list of commits and the next load of the list close it.
+    await t.click('.g-row[data-hash="' + HASH + '"] .g-more'); await settle()
+    d.querySelector('.atlas-bar').dispatchEvent(new t.w.MouseEvent('mousedown', { bubbles: true })); await settle()
+    check(!list(), 'a click outside the list closes it')
+    await t.click('.g-row[data-hash="' + HASH + '"] .g-more'); await settle()
+    const pane = d.querySelector('.graph-pane')
+    pane.scrollTop = 20; pane.dispatchEvent(new t.w.Event('scroll')); await settle()
+    check(!list(), 'a scroll of the list of commits closes it')
+    await t.click('.g-row[data-hash="' + HASH + '"] .g-more'); await settle()
+    check(!!list(), 'a second click on +1 opens the list again')
+    await t.click('[data-act="graphRefresh"]'); await settle()
+    check(!list(), 'the next load of the list closes it')
 
-  // A search result: the kinds come from the category of each label; the same +N rule.
-  const q = d.getElementById('graphQuery'); q.value = 'Fix'; q.dispatchEvent(new t.w.Event('input', { bubbles: true }))
-  q.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await settle()
-  check(t.calls.some(([n]) => n === 'scm.searchCommits') && chips(HASH).map((c) => c.textContent + ':' + c.className.split(' ')[1]).join() === 'feature/x:local,main:local,origin/main:remote' && more(HASH)?.textContent === '+1',
-    'a search result shows its chips with the kinds of their category and a chip +1: ' + row(HASH)?.querySelector('.g-badges')?.innerHTML)
-  t.w.close()
+    // A search result: the kinds come from the category of each label; the same +N rule.
+    const q = d.getElementById('graphQuery'); q.value = 'Fix'; q.dispatchEvent(new t.w.Event('input', { bubbles: true }))
+    q.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await settle()
+    check(t.calls.some(([n]) => n === 'scm.searchCommits') && chips(HASH).map((c) => c.textContent + ':' + c.className.split(' ')[1]).join() === 'feature/x:local,main:local,origin/main:remote' && more(HASH)?.textContent === '+1',
+      'a search result shows its chips with the kinds of their category and a chip +1: ' + row(HASH)?.textContent)
+    t.w.close()
+  }
 
   const zh = labelTab('zh-CN')
   await zh.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })); await settle()
   check(zh.d.querySelector('.g-more')?.title === '显示全部分支和标签', 'with the UI language Chinese the +N chip tooltip is 显示全部分支和标签')
+  zh.w.close()
+}
+
+// ---- Repo Atlas: the Branches / Tags column, its layout switch and its width (D12) ----
+{
+  const H2 = 'b'.repeat(40), H3 = 'c'.repeat(40)
+  const hex = (i) => i.toString(16).padStart(40, '9')
+  const commits = [
+    { hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', refs: ['HEAD -> main', 'feature/x', 'origin/main', 'tag: v1'], refKinds: ['head', 'local', 'remote', 'tag'], parents: [H2], subject: 'Fix price' },
+    { hash: H2, short: 'bbbbbbb', author: 'Bob', date: '2 hours ago', refs: [], refKinds: [], parents: [H3], subject: 'Add cart' },
+    { hash: H3, short: 'ccccccc', author: 'Cy', date: '3 hours ago', refs: ['origin/dev'], refKinds: ['remote'], parents: [], subject: 'Init' },
+    ...Array.from({ length: 20 }, (_, i) => ({ hash: hex(i), short: hex(i).slice(-7), author: 'Ada', date: '1 day ago', refs: [], refKinds: [], parents: [], subject: 'Old ' + i }))
+  ]
+  // Row 0 is on the lane with color index 2 and 1 lane wide; row 1 is 4 lanes wide.
+  const graph = commits.map((_, i) => ({ lane: 0, color: i === 0 ? 2 : 0, top: [], bottom: [], width: i === 1 ? 4 : 1 }))
+  const colTab = (store = {}, lang) => {
+    const t = mount({
+      files: [{ path: 'src/a.ts', status: 'M', added: 2, removed: 1 }], lang, store,
+      extra: {
+        'scm.log': () => ({ commits, graph }),
+        'scm.commitInfo': (i) => { const c = commits.find((x) => x.hash === i.hash); return { ...c, email: 'a@x.io', timestamp: 1700000000, message: c.subject } }
+      }
+    })
+    // jsdom has no layout: each .g-row is 28 px high at 28 px times its index (as in the steps of D8).
+    const rowIndex = (el) => [...el.parentNode.children].filter((c) => c.classList.contains('g-row')).indexOf(el)
+    Object.defineProperty(t.w.HTMLElement.prototype, 'offsetHeight', { configurable: true, get() { return this.classList.contains('g-row') ? 28 : 0 } })
+    Object.defineProperty(t.w.HTMLElement.prototype, 'offsetTop', { configurable: true, get() { return this.classList.contains('g-row') ? 28 * rowIndex(this) : 0 } })
+    return t
+  }
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
+  const stubText = JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })
+  const logs = (t) => t.calls.filter(([n]) => n === 'scm.log').length
+  const sets = (t, k) => t.calls.filter(([n, key]) => n === 'storage.set' && key === k)
+
+  // Task 09: the column, 600 px wide so the 4 labels of row 0 fit.
+  let t = colTab({ graphRefWidth: 600 })
+  await t.open(stubText); await settle()
+  let d = t.d
+  const row = (h) => d.querySelector('.g-row[data-hash="' + h + '"]')
+  const cells = (h) => [...row(h).children].slice(0, 3).map((c) => c.className.split(' ')[0])
+  const refCell = (h) => row(h).querySelector('.g-cell-refs')
+  const chipsOf = (h) => [...row(h).querySelectorAll('.g-badge:not(.g-more)')]
+  const moreOf = (h) => row(h).querySelector('.g-more')
+  check(d.querySelector('[data-act="graphRefLayout"][data-layout="column"]')?.classList.contains('on') &&
+    [...d.querySelectorAll('.g-head .g-hc')].map((c) => c.textContent).join('|') === 'Graph|Branches / Tags|Message',
+    'a new tab shows the Column layout with a header row Graph, Branches / Tags, Message: ' + d.querySelector('.g-head')?.textContent)
+  check([HASH, H2, H3].every((h) => cells(h).join() === 'g-cell-graph,g-cell-refs,g-sub'), 'each row has the cells graph, labels, message in this order: ' + cells(HASH).join())
+  const graphWidths = [...d.querySelectorAll('.g-cell-graph, .g-hgraph')].map((c) => c.style.width)
+  check(graphWidths.length === commits.length + 1 && graphWidths.every((w) => w === '54px'), 'the graph cells of a 1-lane row and a 4-lane row have the width of 4 lanes, 54px: ' + [...new Set(graphWidths)].join())
+  const icon = (c) => c.querySelector('svg.g-ico')?.dataset.icon
+  const [cMain, cLocal, cRemote, cTag] = chipsOf(HASH)
+  check(new Set([icon(cLocal), icon(cRemote), icon(cTag)]).size === 3 && icon(cRemote) === 'remote' && icon(cTag) === 'tag' && icon(cLocal) === 'branch',
+    'the chips of a local branch, a remote branch and a tag have three different icons: ' + [cLocal, cRemote, cTag].map(icon).join())
+  check([cMain, cLocal, cRemote, cTag].map((c) => c.textContent).join() === 'main,feature/x,origin/main,v1', 'the chip text is the name without HEAD -> and without tag: ' + chipsOf(HASH).map((c) => c.textContent).join())
+  check([cLocal, cRemote, cTag].every((c) => /border-color:\s*#e5c07b/i.test(c.getAttribute('style')) && /(^|;)\s*color:\s*#e5c07b/i.test(c.getAttribute('style'))),
+    'the chips of the row on the lane with color index 2 have the color GRAPH_COLORS[2] #e5c07b: ' + cLocal.getAttribute('style'))
+  check(cMain.classList.contains('head') && !cMain.getAttribute('style'), 'the chip of the current branch has the class of the head mark')
+  check(refCell(H2).children.length === 0 && refCell(H2).style.width === refCell(HASH).style.width && row(H2).children[2].classList.contains('g-sub') &&
+    row(H2).querySelector('.g-cell-graph').style.width === row(HASH).querySelector('.g-cell-graph').style.width,
+    'a row with no label has an empty labels cell of the same width, so its message starts at the same place')
+  await t.stored('graphRefWidth', 80); await settle()
+  check(chipsOf(HASH).length === 1 && moreOf(HASH)?.textContent === '+3' && chipsOf(HASH)[0].title === 'main' && refCell(HASH).style.width === '80px',
+    'with a column of 80 px a row with 4 labels shows 1 chip and +3, and the chip has its full name in title: ' + refCell(HASH).textContent)
+  await t.stored('graphRefWidth', 600); await settle()
+  check(chipsOf(HASH).length > 1 && (!moreOf(HASH) || Number(moreOf(HASH).textContent.slice(1)) < 3), 'with a column of 600 px the same row shows more chips and a smaller N: ' + refCell(HASH).textContent)
+  t.w.close()
+
+  // Task 10: the switch.
+  t = colTab()
+  await t.open(stubText); await settle()
+  d = t.d
+  const sw = d.querySelector('.ref-pop-wrap')?.nextElementSibling
+  check(sw && [...sw.querySelectorAll('button')].map((b) => b.textContent).join('|') === 'Column|With message' && sw.title === 'Branch and tag names' &&
+    sw.querySelector('[data-layout="column"]').classList.contains('on'), 'the toolbar has a switch Column | With message after Refs, with Column on in a new tab')
+  await t.click('.g-row[data-hash="' + H3 + '"]'); await settle()
+  const pane = () => d.querySelector('.graph-pane')
+  pane().scrollTop = 56
+  let n = logs(t)
+  await t.click('[data-act="graphRefLayout"][data-layout="message"]'); await settle()
+  const r0 = row(HASH)
+  check(!d.querySelector('.g-head') && !d.querySelector('.g-cell-refs') && r0.querySelector('.g-badges') && r0.querySelector('.g-badges').compareDocumentPosition(r0.querySelector('.g-sub')) & t.w.Node.DOCUMENT_POSITION_FOLLOWING,
+    'a click on With message shows the labels before the message, with no header row and no labels cell')
+  check(sets(t, 'graphRefLayout').map(([, , v]) => v).join() === 'message', 'a click on With message calls orca.storage.set(graphRefLayout, message)')
+  check(logs(t) === n && pane().scrollTop === 56 && d.querySelector('.g-row.sel')?.dataset.hash === H3 && d.querySelector('.graph-inspector .subject')?.textContent === 'Init',
+    'a switch of the layout loads nothing, keeps the commit at the top of the view in place and keeps the selected commit: ' + pane().scrollTop)
+  await t.click('[data-act="graphRefLayout"][data-layout="column"]'); await settle()
+  check(d.querySelector('.g-head') && pane().scrollTop === 56 && d.querySelector('.g-row.sel')?.dataset.hash === H3, 'a switch back to Column keeps the place and the selected commit')
+
+  // The drag of the edge of the header cell Branches / Tags.
+  const drag = async (dx, { end = true } = {}) => {
+    const edge = d.querySelector('.g-head .g-resize')
+    edge.dispatchEvent(new t.w.MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 300 }))
+    for (const step of [0.4, 1]) d.dispatchEvent(new t.w.MouseEvent('mousemove', { bubbles: true, clientX: 300 + Math.round(dx * step) }))
+    if (end) { d.dispatchEvent(new t.w.MouseEvent('mouseup', { bubbles: true, clientX: 300 + dx })); await settle() }
+  }
+  const widths = () => [...new Set([...d.querySelectorAll('.g-cell-refs, .g-hrefs')].map((c) => c.style.width))]
+  const before = sets(t, 'graphRefWidth').length
+  await drag(50, { end: false })
+  check(widths().join() === '270px' && sets(t, 'graphRefWidth').length === before, 'during a drag of 50 px the column follows in every row and nothing is stored yet: ' + widths().join())
+  d.dispatchEvent(new t.w.MouseEvent('mouseup', { bubbles: true, clientX: 350 })); await settle()
+  check(widths().join() === '270px' && sets(t, 'graphRefWidth').map(([, , v]) => v).join() === '270', 'the drag ends: the column is 270 px in every row and orca.storage.set(graphRefWidth, 270) is called one time: ' + sets(t, 'graphRefWidth').length)
+  check(d.querySelector('.g-resize')?.closest('.g-hrefs') && /\.g-resize \{[^}]*cursor: col-resize/.test(d.querySelector('style').textContent), 'the edge is on the header cell Branches / Tags and shows the column resize cursor')
+  await drag(-1000)
+  check(widths().join() === '80px', 'a drag never makes the column narrower than 80 px: ' + widths().join())
+  await drag(2000)
+  check(widths().join() === '600px', 'a drag never makes the column wider than 600 px: ' + widths().join())
+  d.querySelector('.g-resize').dispatchEvent(new t.w.MouseEvent('dblclick', { bubbles: true })); await settle()
+  check(widths().join() === '220px' && sets(t, 'graphRefWidth').at(-1)[2] === 220, 'a double click on the edge sets 220 px')
+
+  // Another tab changed the stored layout or width: this tab follows, with no new load, in place.
+  pane().scrollTop = 84
+  n = logs(t)
+  await t.stored('graphRefLayout', 'message'); await settle()
+  check(!d.querySelector('.g-head') && d.querySelector('.g-badges') && logs(t) === n && pane().scrollTop === 84, 'a stored graphRefLayout change shows the With message layout with no new scm.log, in place')
+  await t.stored('graphRefLayout', 'column'); await t.stored('graphRefWidth', 300); await settle()
+  check(widths().join() === '300px' && logs(t) === n && pane().scrollTop === 84, 'a stored graphRefWidth change sets the width with no new scm.log, in place: ' + widths().join())
+  t.w.close()
+
+  // A tab that opens with stored values.
+  t = colTab({ graphRefLayout: 'message' })
+  await t.open(stubText); await settle()
+  check(!t.d.querySelector('.g-head') && !t.d.querySelector('.g-cell-refs') && t.d.querySelector('[data-layout="message"]').classList.contains('on'), 'a tab that opens with graphRefLayout message shows the With message layout')
+  t.w.close()
+  t = colTab({ graphRefLayout: 'column', graphRefWidth: 300 })
+  await t.open(stubText); await settle()
+  check([...t.d.querySelectorAll('.g-cell-refs')].every((c) => c.style.width === '300px'), 'a tab that opens with graphRefWidth 300 in the Column layout has labels cells 300 px wide')
+  t.w.close()
+
+  const zh = colTab({}, 'zh-CN')
+  await zh.open(stubText); await settle()
+  check([...zh.d.querySelectorAll('.g-head .g-hc')].map((c) => c.textContent).join('|') === '图谱|分支 / 标签|消息' &&
+    [...zh.d.querySelectorAll('[data-act="graphRefLayout"]')].map((b) => b.textContent).join('|') === '分栏|随消息' && zh.d.querySelector('.ref-pop-wrap').nextElementSibling.title === '分支和标签名称',
+    'with the UI language Chinese the header and the switch are in Chinese')
   zh.w.close()
 }
 
