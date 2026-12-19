@@ -337,8 +337,13 @@
   .pfv-titlewrap .spark { top: 3px; }
   .pfrow.open { cursor: pointer; } .pfrow.open:hover { background: var(--hover); }
 
-  /* Worktrees under the repository row, and folders in the tree view. */
-  .wt { padding-left: 40px; cursor: pointer; }
+  /* Worktrees under the repository row, and folders in the tree view. The worktree rows sit under the Worktrees group
+     row, one step (a chevron plus its gap) deeper than the group's chevron. */
+  .wt { padding-left: 60px; cursor: pointer; }
+  .wt-grp { padding-left: 40px; cursor: pointer; gap: 4px; color: var(--dim); }
+  .wt-grp:hover { color: var(--orca-foreground); }
+  .wt-grp > svg { width: 12px; height: 12px; }
+  .wt-grp .wtgname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .wt.cur, .repo-row.cur { background: var(--hover); }
   .repo-row[data-act] { cursor: pointer; } .branch-btn.static { cursor: inherit; }
   .wt.off { opacity: .55; cursor: default; }
@@ -661,7 +666,8 @@ const state = {
   ws: null, status: null, branches: [], commits: [], graph: [], moreCommits: false, graphLimit: PAGE,
   graphAll: false, stashes: [], busy: false, error: null, loaded: false,
   // Stashes, Search & Compare, Graph and Explorer start closed on every load; the sections people live in stay open.
-  collapsed: { searchCompare: true, stashes: true, graph: true, explorer: true, prs: true }, hideMerges: false, authorFilter: '', statusOpen: {}, compareOpen: false, openDiff: null, diffText: null, hunks: null,
+  // `worktrees` is the Worktrees group under the repository row, closed until the user opens it.
+  collapsed: { searchCompare: true, stashes: true, graph: true, explorer: true, prs: true, worktrees: true }, hideMerges: false, authorFilter: '', statusOpen: {}, compareOpen: false, openDiff: null, diffText: null, hunks: null,
   lang: 'en',
   changesFilter: '', selectMode: false, selectedFiles: {}, lastSelectedKey: null,
   scTab: 'search', scQuery: '', scResults: null, scLoading: false, scFrom: 'HEAD', scTo: 'WORKING', scRefs: null, scFileQuery: '', scFiles: null, scFilesLoading: false,
@@ -718,7 +724,7 @@ const UI_ZH = {
   'Commit staged changes': '提交已暂存更改', 'Commit all changes': '提交全部更改',
   'Publish this branch': '发布当前分支到远端', 'Sync with the remote': '与远端同步',
   'Amend the last commit': '修订上一次提交', 'Resolve conflicts first': '请先解决合并冲突',
-  'Switch repository': '切换仓库', 'Repository': '仓库',
+  'Switch repository': '切换仓库', 'Repository': '仓库', 'Worktrees': '工作树',
   'More than 50 repositories: not all are listed.': '超过 50 个仓库：未全部列出。'
 }
 const L = (en) => (state.lang === 'zh' && UI_ZH[en]) ? UI_ZH[en] : en
@@ -1166,10 +1172,10 @@ function renderRepos(s) {
     h += `<div class="row repo-row ${mainIsCurrent ? 'cur' : ''}" ${mainAttrs}>${icon('repo')}${nameHTML}${branchLabel}` +
       `<span class="grow"></span><span class="tools">${mainIsCurrent ? tools : ''}${moreMain}</span></div>` + worktreesHTML(tools)
   }
-  // A redraw replaces the select; the keyboard focus stays on it.
-  const focused = document.activeElement && document.activeElement.id === 'repoPick'
+  // A redraw replaces the select and the Worktrees group row; the keyboard focus stays on the one that had it.
+  const focused = document.activeElement && ['repoPick', 'wtGroup'].includes(document.activeElement.id) ? document.activeElement.id : null
   setHTML($('repos'), h)
-  if (focused && document.activeElement !== $('repoPick')) $('repoPick')?.focus()
+  if (focused && document.activeElement !== $(focused)) $(focused)?.focus()
 }
 
 /** The extension's "Create Pull Request" icon: offered on a clean tree, where the branch's commits are all there is to propose. */
@@ -1179,12 +1185,19 @@ function prCreateButton(s) {
   return c && c.supported && c.canCreate && !c.pr && clean ? btn('prCreate', 'Create PR', 'prForm') : ''
 }
 
-/** One row per git worktree of this repository; a click shows that worktree's Orca workspace. */
+/**
+ * The Worktrees group: one group row with the count of linked worktrees, then one row per linked worktree; a click
+ * on a worktree row shows that worktree's Orca workspace. The group is closed by default; closed, it still shows the
+ * row of the worktree Orca is showing, so the user sees where they are and keeps its tools.
+ */
 function worktreesHTML(tools) {
   // The main checkout is the repository row above; only linked worktrees are listed here.
   const list = state.worktrees.filter((w) => !w.isMain)
   if (!list.length) return ''
-  return list.map((w) => {
+  const open = !state.collapsed.worktrees
+  const head = `<div class="row wt-grp" id="wtGroup" role="button" tabindex="0" data-act="toggle" data-key="worktrees" aria-expanded="${open}">` +
+    `${icon(open ? 'chevD' : 'chevR')}<span class="wtgname">${esc(L('Worktrees'))}</span><span class="pill">${list.length}</span></div>`
+  return head + (open ? list : list.filter((w) => w.isCurrent)).map((w) => {
     const usable = w.isCurrent || !!w.workspaceId
     const label = w.branch || 'detached @' + w.head
     const tip = w.path + (w.isMain ? '\nMain working tree (the original checkout)' : '\nLinked worktree') + (usable ? '' : '\nNot open in Orca') + (w.locked ? '\nLocked' : '') + (w.changes ? `\n${w.changes} uncommitted change${w.changes === 1 ? '' : 's'}` : '')
@@ -3137,6 +3150,8 @@ document.addEventListener('click', (e) => {
 })
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeMenu()
+  // The Worktrees group row opens and closes from the keyboard too.
+  if (e.target && e.target.id === 'wtGroup' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); actions.toggle(e.target) }
   // The repo select opens from the keyboard as a select does: Enter, Space, or an arrow.
   if (e.target && e.target.id === 'repoPick' && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) {
     e.preventDefault()
