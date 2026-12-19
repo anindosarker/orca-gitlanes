@@ -1596,6 +1596,82 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     [...zh.d.querySelectorAll('[data-act="graphRefLayout"]')].map((b) => b.textContent).join('|') === '分栏|随消息' && zh.d.querySelector('.ref-pop-wrap').nextElementSibling.title === '分支和标签名称',
     'with the UI language Chinese the header and the switch are in Chinese')
   zh.w.close()
+
+  // Task 11 (D18): a narrow list. jsdom has no layout: the test gives the width of the list (clientWidth of .graph-pane).
+  let listW = 0
+  const narrowTab = async (store) => {
+    const nt = colTab(store)
+    Object.defineProperty(nt.w.HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return this.classList.contains('graph-pane') ? listW : 0 } })
+    await nt.open(stubText); await settle()
+    return nt
+  }
+  const resize = async (nt, w) => { listW = w; nt.w.dispatchEvent(new nt.w.Event('resize')); await tick(); await tick() }
+  const visible = (nt, el) => !!el && nt.w.getComputedStyle(el).display !== 'none'
+  /** What the first row shows: its hash, author and date cells, the width of its labels cell and of the header cell, the room of the message. */
+  const look = (nt) => {
+    const r = nt.d.querySelector('.g-row'), list = nt.d.querySelector('.graph-list')
+    return {
+      sha: visible(nt, r.querySelector('.g-sha')), author: visible(nt, r.querySelector('.g-author')), date: visible(nt, r.querySelector('.g-date')),
+      ref: parseInt(r.querySelector('.g-cell-refs')?.style.width), head: parseInt(nt.d.querySelector('.g-hrefs')?.style.width),
+      msg: list.dataset.msgRoom == null ? null : Number(list.dataset.msgRoom)
+    }
+  }
+  t = await narrowTab({ graphRefWidth: 220 })
+  d = t.d
+  await resize(t, 1200)
+  let L = look(t)
+  check(L.sha && L.author && L.date && L.ref === 220 && L.head === 220 && L.msg >= 120, 'a wide list shows every cell and the labels cell has the stored width 220 px: ' + JSON.stringify(L))
+  // From wide to narrow: the labels cell shrinks before any cell hides, then the hash hides, then the author; the date always shows.
+  const seen = []
+  let shrankFirst = false, msgOk = true
+  for (let w = 1200; w >= 240; w -= 20) {
+    await resize(t, w)
+    L = look(t)
+    const state = (L.sha ? 'S' : '') + (L.author ? 'A' : '') + 'D'
+    if (seen.at(-1) !== state) seen.push(state)
+    if (!L.date) msgOk = false
+    if (L.sha && L.ref < 220) {
+      shrankFirst = true
+      if (!(L.msg >= 120 && L.ref >= 80 && L.head === L.ref)) msgOk = false
+    }
+  }
+  check(seen.join() === 'SAD,AD,D', 'a narrower list hides the hash first, then the author, and the date always shows: ' + seen.join())
+  check(shrankFirst && msgOk, 'at a width where the row does not fit, the message keeps at least 120 px and the labels cell and its header cell shrink, not below 80 px')
+  await resize(t, 500)
+  L = look(t)
+  check(L.sha && L.author && L.msg >= 120 && L.ref < 220 && L.ref >= 80 && L.head === L.ref && sets(t, 'graphRefWidth').length === 0,
+    'at 500 px the message has at least 120 px, the labels cell and its header are narrower than 220 px and at least 80 px, and orca.storage.set(graphRefWidth) is not called: ' + JSON.stringify(L))
+  check([...d.querySelectorAll('.g-cell-refs')].every((c) => c.style.width === L.ref + 'px'), 'every labels cell has the same narrow width')
+  await resize(t, 1200)
+  L = look(t)
+  check(L.sha && L.author && L.date && L.ref === 220 && L.head === 220 && [...d.querySelectorAll('.g-row')].every((r) => visible(t, r.querySelector('.g-sha')) && visible(t, r.querySelector('.g-author'))),
+    'at the wide width again every cell shows and the labels cell has the stored width: ' + JSON.stringify(L))
+  // D8: a change of the width keeps the commit at the top of the view in place.
+  pane().scrollTop = 84
+  n = logs(t)
+  await resize(t, 400)
+  check(pane().scrollTop === 84 && logs(t) === n && !look(t).sha, 'a narrower list keeps the commit at the top of the view in place, with no new scm.log: ' + pane().scrollTop)
+  await resize(t, 1100)
+  check(pane().scrollTop === 84 && look(t).sha, 'a wider list keeps the commit at the top of the view in place: ' + pane().scrollTop)
+  t.w.close()
+
+  // The With message layout: the date stays in view, the hash hides, then the author.
+  t = await narrowTab({ graphRefLayout: 'message' })
+  d = t.d
+  await resize(t, 1200)
+  L = look(t)
+  check(L.sha && L.author && L.date && !d.querySelector('.g-cell-refs'), 'a wide list in the With message layout shows every cell')
+  const seenMsg = []
+  let dateMsg = true
+  for (let w = 1200; w >= 200; w -= 20) {
+    await resize(t, w)
+    L = look(t)
+    const state = (L.sha ? 'S' : '') + (L.author ? 'A' : '') + 'D'
+    if (seenMsg.at(-1) !== state) seenMsg.push(state)
+    if (!L.date) dateMsg = false
+  }
+  check(seenMsg.join() === 'SAD,AD,D' && dateMsg, 'in the With message layout a narrower list hides the hash first, then the author, and the date always shows: ' + seenMsg.join())
+  t.w.close()
 }
 
 console.log(errors.length ? errors.join('\n') : 'editor smoke OK')

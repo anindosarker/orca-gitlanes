@@ -2,6 +2,11 @@
 
 All notable changes are listed here.
 
+## [Unreleased]
+
+### Fixed
+- **Narrow Commit Graph Rows**: a narrow Commit Graph tab keeps the date, author and hash of each row in view, where they were cut off at the right edge before. The message shrinks first, down to 120 px, then the `Branches / Tags` column, down to 80 px, for that view only: the stored width stays, and the column takes it again when the tab is wider. When the row still does not fit, the hash hides, then the author; the date always shows, and the commit details pane keeps all three. The `With message` layout keeps the date in view the same way.
+
 ## [2.0.1] - 2026-12-19
 
 ### Changed
