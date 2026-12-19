@@ -48,7 +48,7 @@ In Orca, open **Settings → Plugins**, search for **GitLanes**, and install it.
 orca plugin install anindosarker/orca-gitlanes
 ```
 
-Requires Orca `>= 1.4.248` and `git` on your `PATH` (optional `gh` CLI for GitHub Pull Requests).
+Requires Orca `>= 1.4.274` and `git` on your `PATH` (optional `gh` CLI for GitHub Pull Requests).
 
 ## Permissions
 
