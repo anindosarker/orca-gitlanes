@@ -582,7 +582,10 @@ await click('[data-act="toggle"][data-key="commits"]')
 check(d.getElementById('commitsBody').classList.contains('hidden'), 'commits section collapses')
 
 // ---- worktree detection ----
-// The top row is the repository itself (the main checkout); only linked worktrees are listed beneath it.
+// The top row is the repository itself (the main checkout); the linked worktrees sit under a Worktrees group, closed by
+// default, which still shows the current worktree. Opened, it lists every linked worktree.
+check(d.querySelector('#repos #wtGroup')?.getAttribute('aria-expanded') === 'false' && d.querySelectorAll('#repos .wt').length === 1, 'the Worktrees group starts closed and shows only the current worktree')
+await click('#repos #wtGroup')
 check(d.querySelectorAll('#repos .wt').length === 2, 'the linked worktrees are listed under the repository row')
 check(d.querySelector('#repos .repo-row').textContent.includes('main') && d.querySelector('#repos .repo-row').dataset.act === 'openWorktree', 'the top row is the main checkout and can be clicked')
 check(d.querySelector('#repos .wt.cur').textContent.includes('topic'), 'current worktree is marked')
@@ -1337,7 +1340,7 @@ const REPOS3 = [
  * A panel on workspace `w1` with nested repos: a stateful `orca.storage`, and a worker that keeps the active repo as
  * the real one does (`scm.repos` answers it, `scm.setActiveRepo` sets it and posts `scm.activeRepoChanged`).
  */
-function repoPanel({ store = {}, lang, repos = REPOS3, truncated = false, label = 'repos page', local = {}, active = '' } = {}) {
+function repoPanel({ store = {}, lang, repos = REPOS3, truncated = false, label = 'repos page', local = {}, active = '', worktrees = [] } = {}) {
   const log = []
   const listeners = {}
   const worker = { active }
@@ -1363,7 +1366,7 @@ function repoPanel({ store = {}, lang, repos = REPOS3, truncated = false, label 
               if (changed) setTimeout(() => post('scm.activeRepoChanged', { workspaceId: 'w1', active: r.path, id: r.id }), 0)
               return { workspaceId: 'w1', active: r.path, id: r.id, repos: structuredClone(repos), truncated }
             }
-            if (name === 'scm.worktrees') return { worktrees: [] }
+            if (name === 'scm.worktrees') return { worktrees: structuredClone(worktrees) }
             const h = handlers[name]
             return h ? h(input) : status
           },
@@ -1515,6 +1518,75 @@ const noOnOffKey = (P, label) => {
   await R.settle()
   check(R.doc.getElementById('msg').value === '' && R.pick()?.textContent === 'demo' && R.after(0, 'scm.status').at(-1)?.[1].workspaceId === 'w1', 'a snapshot of another repo is dropped, with its draft')
   R.win.close()
+}
+
+// ---- the Worktrees group (D19) ----
+{
+  const REPO1 = [{ id: 'w1', path: '', name: 'demo', isRoot: true }]
+  const wt = (name, extra = {}) => ({ path: '/r/' + name, name, branch: 'feat/' + name, head: 'a1b2c3d', detached: false, locked: false, isMain: false, isCurrent: false, workspaceId: 'w-' + name, changes: 0, ...extra })
+  const mainWt = (current) => ({ path: '/r/main', name: 'main', branch: 'main', head: 'aaaaaaa', detached: false, locked: false, isMain: true, isCurrent: current, workspaceId: 'w1', changes: 0 })
+  const WT3 = [mainWt(true), wt('a'), wt('b'), wt('c')]
+  const grp = (P) => P.doc.querySelector('#repos #wtGroup')
+  const wtRows = (P) => [...P.doc.querySelectorAll('#repos .row.wt')]
+  const save = (P) => P.win.dispatchEvent(new P.win.Event('pagehide'))
+
+  // Closed by default: the repo row, then the group row with the count, and no worktree row.
+  const local = {}
+  const P = repoPanel({ label: 'worktrees group', repos: REPO1, worktrees: WT3, local })
+  await P.settle()
+  const g = grp(P)
+  check(g && g.previousElementSibling?.classList.contains('repo-row') && P.doc.querySelector('#repos .repo-row.cur'), 'the Worktrees group row sits directly under the repo row')
+  check(g && g.textContent.includes('Worktrees') && g.querySelector('.pill')?.textContent === '3' && g.getAttribute('aria-expanded') === 'false' && g.querySelector('svg path')?.getAttribute('d') === 'M6 4l4 4-4 4', 'the group row says Worktrees with the count 3, a closed chevron and aria-expanded false')
+  check(wtRows(P).length === 0, 'with the group closed and the main checkout current no worktree row shows: ' + wtRows(P).length)
+
+  // A click opens it, a second click closes it; the state goes into the UI snapshot.
+  await P.click(grp(P))
+  check(grp(P)?.getAttribute('aria-expanded') === 'true' && wtRows(P).length === 3 && wtRows(P).map((r) => r.querySelector('.wtname').textContent).join() === 'feat/a,feat/b,feat/c', 'a click on the group row shows the 3 worktree rows and sets aria-expanded true')
+  check(wtRows(P).every((r, i, a) => (i === 0 ? r.previousElementSibling === grp(P) : r.previousElementSibling === a[i - 1])), 'the worktree rows sit under the group row')
+  check(/\.wt \{ padding-left: 60px;[^}]*\}/.test(P.doc.querySelector('style').textContent) && /\.wt-grp \{ padding-left: 40px;/.test(P.doc.querySelector('style').textContent), 'the worktree rows are indented one step under the group row')
+  await P.click(grp(P))
+  check(grp(P)?.getAttribute('aria-expanded') === 'false' && wtRows(P).length === 0, 'a second click hides them')
+  save(P)
+  check(JSON.parse(local['scm.snapshot.v1'] || 'null')?.ui?.collapsed?.worktrees === true, 'the closed state is in the UI snapshot')
+  // Keyboard: Enter and Space open and close it, and the focus stays on the group row.
+  grp(P)?.focus()
+  await P.key(grp(P), 'Enter')
+  check(grp(P)?.getAttribute('aria-expanded') === 'true' && wtRows(P).length === 3 && P.doc.activeElement === grp(P), 'Enter on the group row opens it and keeps the focus')
+  await P.key(grp(P), ' ')
+  check(grp(P)?.getAttribute('aria-expanded') === 'false' && wtRows(P).length === 0, 'Space closes it')
+  await P.key(grp(P), ' ')
+  save(P)
+  check(JSON.parse(local['scm.snapshot.v1'] || 'null')?.ui?.collapsed?.worktrees === false, 'the open state is in the UI snapshot')
+  P.win.close()
+  // A reload of the panel: the group is open again on the first frame and after the requests.
+  const qLocal = { ...local }
+  const Q = repoPanel({ label: 'worktrees group reload', repos: REPO1, worktrees: WT3, local: qLocal })
+  check(grp(Q)?.getAttribute('aria-expanded') === 'true' && wtRows(Q).length === 3, 'after a reload the open group is open on the first frame')
+  await Q.settle()
+  check(grp(Q)?.getAttribute('aria-expanded') === 'true' && wtRows(Q).length === 3, 'and stays open')
+  await Q.click(grp(Q)); save(Q)
+  Q.win.close()
+  const Q2 = repoPanel({ label: 'worktrees group reload closed', repos: REPO1, worktrees: WT3, local: { ...qLocal } })
+  await Q2.settle()
+  check(grp(Q2)?.getAttribute('aria-expanded') === 'false' && wtRows(Q2).length === 0, 'after a reload the closed group is closed')
+  Q2.win.close()
+
+  // The current worktree is a linked one and the group is closed: only its row shows, with its tools.
+  const C = repoPanel({ label: 'worktrees group current', repos: REPO1, worktrees: [mainWt(false), wt('a'), wt('b', { isCurrent: true, workspaceId: 'w1' }), wt('c')] })
+  await C.settle()
+  const rows = wtRows(C)
+  check(grp(C)?.getAttribute('aria-expanded') === 'false' && grp(C)?.querySelector('.pill')?.textContent === '3', 'the group is closed with the count 3')
+  check(rows.length === 1 && rows[0].classList.contains('cur') && rows[0].querySelector('.wtname').textContent === 'feat/b' && rows[0].previousElementSibling === grp(C), 'only the current worktree row shows under the closed group row: ' + rows.map((r) => r.textContent).join())
+  check(rows[0]?.querySelector('.wtcheck svg') && rows[0].querySelector('[data-act="sync"]') && rows[0].querySelector('[data-act="newBranch"]') && rows[0].querySelector('[data-act="repoMenu"]'), 'that row keeps its check mark, the sync and new-branch tools and its More menu')
+  await C.click(rows[0]?.querySelector('[data-act="repoMenu"]'))
+  check(C.menu().textContent.includes('Show Git Output'), 'its More menu opens the full menu')
+  C.win.close()
+
+  // A repo with no linked worktree: no group row.
+  const N = repoPanel({ label: 'worktrees group none', repos: REPO1, worktrees: [mainWt(true)] })
+  await N.settle()
+  check(!grp(N) && !N.doc.querySelector('#repos .wt-grp') && wtRows(N).length === 0 && N.doc.querySelector('#repos .repo-row'), 'a repo with no linked worktree shows no group row')
+  N.win.close()
 }
 console.log(errors.length ? errors.join('\n') : `panel smoke OK (${calls.length} requests)`)
 process.exit(errors.length ? 1 : 0)

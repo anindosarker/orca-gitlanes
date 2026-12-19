@@ -2,6 +2,11 @@
 
 All notable changes are listed here.
 
+## [Unreleased]
+
+### Changed
+- **Worktrees Group**: the linked worktrees of a repository no longer fill the Repositories section as a flat list. They sit under one `Worktrees` group row, directly under the repository row, with a chevron and their count. A click on the group row, or `Enter` or `Space` on it, opens or closes it. The group is closed by default, and its state is kept with the other section states, so it stays after a reload. While it is closed, the row of the linked worktree Orca shows still shows under it, with its check mark, its sync and new-branch buttons and its More menu. A repository with no linked worktree shows no group row.
+
 ## [2.0.1] - 2026-12-19
 
 ### Changed
