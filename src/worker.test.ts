@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { layoutGraph } from './graph'
 import * as main from './worker'
@@ -767,5 +767,61 @@ test('scm.log gives the kind of each label: a local branch with a slash is local
     await worker.deactivate()
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a linked worktree folder inside the workspace folder is no repo: it is listed under its repo, and works by its id', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-worktrees-'))
+  try {
+    const ws = join(base, 'ws')
+    const a = join(ws, 'a')
+    nestedRepo(a, 'main')
+    sh(a, 'worktree', 'add', '-q', '-b', 'feat-1', join(ws, 'a.worktrees', '01'))
+    sh(a, 'worktree', 'add', '-q', '--detach', join(ws, 'a.worktrees', '02'))
+    // A worktree outside the workspace folder is listed too, by an id with no `..`.
+    sh(a, 'worktree', 'add', '-q', '-b', 'far', join(base, 'far'))
+    writeFileSync(join(ws, 'a.worktrees', '01', 'f.txt'), 'changed\n')
+    const host = activeHost(ws)
+    const worker = await mountWorker(main, { host })
+
+    // One repo, `a`; not `01`, `02` or the folder that holds them.
+    const listed = await worker.request('scm.repos', { workspaceId: 'w1', summary: false })
+    assert.deepEqual(listed.repos.map((r) => r.path), ['a'])
+    assert.equal(listed.repos[0]!.worktrees, undefined)
+    assert.deepEqual((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).repos.map((r) => r.path), ['a'])
+
+    // With `worktrees: true` each repo has its linked worktrees, in `git worktree list` order, its own folder left out.
+    const head = sh(a, 'rev-parse', '--short=7', 'HEAD').trim()
+    const withWt = await worker.request('scm.repos', { workspaceId: 'w1', summary: false, worktrees: true })
+    const order = sh(a, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => basename(l.slice(9)))
+    const rows: Record<string, unknown> = {
+      far: { id: 'w1::a@far', path: 'a@far', name: 'far', head, branch: 'far' },
+      '01': { id: 'w1::a.worktrees/01', path: 'a.worktrees/01', name: '01', head, branch: 'feat-1' },
+      '02': { id: 'w1::a.worktrees/02', path: 'a.worktrees/02', name: '02', head }
+    }
+    assert.deepEqual(withWt.repos[0]!.worktrees, order.slice(1).map((name) => rows[name!]))
+
+    // A worktree works by its id as a repo does, and can be the active repo.
+    let status = await worker.request('scm.status', { workspaceId: 'w1::a.worktrees/01' })
+    assert.equal(status.branch, 'feat-1')
+    assert.deepEqual(status.changes.map((e) => e.path), ['f.txt'])
+    assert.equal((await worker.request('scm.status', { workspaceId: 'w1::a@far' })).branch, 'far')
+    const reply = await worker.request('scm.setActiveRepo', { workspaceId: 'w1::a.worktrees/01' })
+    assert.deepEqual([reply.active, reply.id], ['a.worktrees/01', 'w1::a.worktrees/01'])
+    assert.equal((await worker.request('scm.repos', { workspaceId: 'w1', summary: false })).active, 'a.worktrees/01')
+
+    // A diff tab of a worktree inside the workspace folder opens by its path there.
+    const hash = sh(a, 'rev-parse', 'HEAD').trim()
+    await worker.request('scm.commitDiffOpen', { workspaceId: 'w1::a.worktrees/01', hash, path: 'f.txt' })
+    const [open] = host.callsOf('editor.open') as { workspaceId: string; path: string }[]
+    assert.equal(open!.workspaceId, 'w1')
+    assert.ok(open!.path.startsWith('a.worktrees/01/'), open!.path)
+
+    // A path that is neither a repo nor a worktree of one is refused.
+    await assert.rejects(worker.request('scm.status', { workspaceId: 'w1::a.worktrees' }), invalidParams)
+    await assert.rejects(worker.request('scm.status', { workspaceId: 'w1::a@nope' }), invalidParams)
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
   }
 })

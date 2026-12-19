@@ -337,20 +337,8 @@
   .pfv-titlewrap .spark { top: 3px; }
   .pfrow.open { cursor: pointer; } .pfrow.open:hover { background: var(--hover); }
 
-  /* Worktrees under the repository row, and folders in the tree view. The worktree rows sit under the Worktrees group
-     row, one step (a chevron plus its gap) deeper than the group's chevron. */
-  .wt { padding-left: 60px; cursor: pointer; }
-  .wt-grp { padding-left: 40px; cursor: pointer; gap: 4px; color: var(--dim); }
-  .wt-grp:hover { color: var(--orca-foreground); }
-  .wt-grp > svg { width: 12px; height: 12px; }
-  .wt-grp .wtgname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .wt.cur, .repo-row.cur { background: var(--hover); }
-  .repo-row[data-act] { cursor: pointer; } .branch-btn.static { cursor: inherit; }
-  .wt.off { opacity: .55; cursor: default; }
-  .wt .wtname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .wt .wtdir { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-  .wtag { font-size: 10px; padding: 0 5px; border-radius: 3px; border: 1px solid var(--line); color: var(--dim); line-height: 15px; flex: none; }
-  .wtcheck { color: var(--add); display: flex; }
+  /* The repository row: the repo or worktree the panel shows. */
+  .repo-row.cur { background: var(--hover); }
   .folder .count { margin-left: auto; flex: none; }
   .folder:hover .count { margin-left: 0; }
   .folder .fname { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -402,11 +390,9 @@
   .repo-row { padding-left: 18px; } .repo-row .name { font-weight: 600; }
   .branch-btn { height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--hover); color: var(--orca-foreground); }
   .branch-btn:hover { background: color-mix(in srgb, var(--orca-foreground) 13%, transparent); }
-  .wt.cur { background: var(--hover); }
   .ibtn { height: 24px; min-width: 24px; border-radius: var(--r-sm); opacity: .75; }
   .ibtn:hover { opacity: 1; background: color-mix(in srgb, var(--orca-foreground) 12%, transparent); }
   .quiet { padding: 4px 22px; }
-  .wtag { border-radius: 9999px; padding: 0 7px; }
 
   /* Pills and badges: soft, rounded. */
   .pill { background: var(--orca-muted); color: var(--orca-foreground); border-radius: 9999px; font-weight: 500; min-width: 20px; padding: 0 6px; }
@@ -526,7 +512,6 @@
   .consent { padding: 4px 8px 6px; font-size: 12.5px; }
   .commit-split.off .drop { opacity: .45; }
   .commit-split .drop:not([disabled]) { cursor: pointer; }
-  .wt .ibtn { opacity: .55; margin-left: 2px; } .wt:hover .ibtn { opacity: 1; }
 
   /* Menus: compact, but not cramped. */
   #menu { max-width: min(330px, calc(100vw - 12px)); min-width: 220px; }
@@ -628,6 +613,12 @@
   .repo-opt .lbl { font-weight: 500; }
   .repo-opt:focus-visible, .repo-opt:focus { outline: none; background: var(--hover); }
   .repo-opt .hint { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+  .repo-opt .lbl { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .repo-opt > svg { color: var(--orca-foreground); }
+  /* A worktree row sits one step under its repo, with a thin guide line below the repo's icon. */
+  .repo-opt.wt-opt { position: relative; padding-left: 36px; }
+  .repo-opt.wt-opt .lbl { font-weight: 400; }
+  .repo-opt.wt-opt::before { content: ''; position: absolute; left: 32px; top: 0; bottom: 0; border-left: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -666,8 +657,7 @@ const state = {
   ws: null, status: null, branches: [], commits: [], graph: [], moreCommits: false, graphLimit: PAGE,
   graphAll: false, stashes: [], busy: false, error: null, loaded: false,
   // Stashes, Search & Compare, Graph and Explorer start closed on every load; the sections people live in stay open.
-  // `worktrees` is the Worktrees group under the repository row, closed until the user opens it.
-  collapsed: { searchCompare: true, stashes: true, graph: true, explorer: true, prs: true, worktrees: true }, hideMerges: false, authorFilter: '', statusOpen: {}, compareOpen: false, openDiff: null, diffText: null, hunks: null,
+  collapsed: { searchCompare: true, stashes: true, graph: true, explorer: true, prs: true }, hideMerges: false, authorFilter: '', statusOpen: {}, compareOpen: false, openDiff: null, diffText: null, hunks: null,
   lang: 'en',
   changesFilter: '', selectMode: false, selectedFiles: {}, lastSelectedKey: null,
   scTab: 'search', scQuery: '', scResults: null, scLoading: false, scFrom: 'HEAD', scTo: 'WORKING', scRefs: null, scFileQuery: '', scFiles: null, scFilesLoading: false,
@@ -754,7 +744,9 @@ const ICONS = {
   refresh: '<path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5V5.2h-2.7"/>',
   branch: '<circle cx="5" cy="3.2" r="1.5"/><circle cx="5" cy="12.8" r="1.5"/><circle cx="11" cy="6" r="1.5"/><path d="M5 4.7v6.6M11 7.5c0 2.2-6 1.4-6 3.8"/>',
   branchPlus: '<circle cx="4.5" cy="3.2" r="1.4"/><circle cx="4.5" cy="12.8" r="1.4"/><path d="M4.5 4.6v6.8M11.5 3v5M9 5.5h5"/>',
-  repo: '<rect x="2" y="2.5" width="12" height="8.5" rx="1"/><path d="M6 13.5h4M8 11v2.5"/>',
+  // The codicons `repo` and `worktree` (@vscode/codicons 0.0.46), filled as VS Code draws them.
+  repo: '<path fill="currentColor" stroke="none" d="M12.5 12C12.776 12 13 11.776 13 11.5V3C13 1.895 12.105 1 11 1H5C3.895 1 3 1.895 3 3V13C3 14.105 3.895 15 5 15V15.5C5 15.702 5.122 15.885 5.309 15.962C5.495 16.039 5.711 15.997 5.854 15.854L6.5 15.208L7.146 15.854C7.242 15.95 7.37 16 7.5 16C7.564 16 7.63 15.987 7.691 15.962C7.878 15.885 8 15.702 8 15.5V15H12.5C12.776 15 13 14.776 13 14.5C13 14.224 12.776 14 12.5 14H8V13.5C8 13.224 7.776 13 7.5 13H5.5C5.224 13 5 13.224 5 13.5V14C4.448 14 4 13.552 4 13V12H12.5ZM4 3C4 2.448 4.448 2 5 2H11C11.552 2 12 2.448 12 3V11H4V3Z"/>',
+  worktree: '<path fill="currentColor" stroke="none" d="M12.854 14.8542L14.854 12.8542C15.049 12.6592 15.049 12.3422 14.854 12.1472L12.854 10.1472C12.659 9.95223 12.342 9.95223 12.147 10.1472C11.952 10.3422 11.952 10.6592 12.147 10.8542L13.293 12.0002H8.5C8.225 12.0002 8 11.7752 8 11.5002V5.50023C8 5.22523 8.225 5.00023 8.5 5.00023H13.293L12.147 6.14623C12.049 6.24423 12.001 6.37223 12.001 6.50023C12.001 6.62823 12.05 6.75623 12.147 6.85423C12.342 7.04923 12.659 7.04923 12.854 6.85423L14.854 4.85423C15.049 4.65923 15.049 4.34223 14.854 4.14723L12.854 2.14723C12.659 1.95223 12.342 1.95223 12.147 2.14723C11.952 2.34223 11.952 2.65923 12.147 2.85423L13.293 4.00023H8.5C7.673 4.00023 7 4.67323 7 5.50023V8.00023H1.5C1.224 8.00023 1 8.22423 1 8.50023C1 8.77623 1.224 9.00023 1.5 9.00023H7V11.5002C7 12.3272 7.673 13.0002 8.5 13.0002H13.293L12.147 14.1462C12.049 14.2442 12.001 14.3722 12.001 14.5002C12.001 14.6282 12.05 14.7562 12.147 14.8542C12.342 15.0492 12.659 15.0492 12.854 14.8542Z"/>',
   check: '<path d="M3 8.5l3.5 3.5L13 4.5"/>',
   plus: '<path d="M8 3v10M3 8h10"/>', minus: '<path d="M3 8h10"/>',
   discard: '<path d="M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H6M3 6.5l3-3M3 6.5l3 3"/>',
@@ -804,17 +796,19 @@ function req(name, input) {
 }
 
 /* ---------- workspace repositories ----------
-   The worker lists every Git repo of the workspace folder (`scm.repos`) and stores which one is active, once per
-   workspace: the select in the Repositories row and every Commit Graph tab read it and follow its changes
-   (`scm.activeRepoChanged`). Every request of the panel carries the id of the active repo: the workspace id for the
-   workspace folder, `<workspaceId>::<relative path>` for a nested repo. With one repo found, the panel looks and works
-   as before. */
+   The worker lists every Git repo of the workspace folder (`scm.repos`), with the linked worktrees of each, and stores
+   which one is active, once per workspace: the select in the Repositories row and every Commit Graph tab read it and
+   follow its changes (`scm.activeRepoChanged`). Every request of the panel carries the id of the active repo or
+   worktree: the workspace id for the workspace folder, `<workspaceId>::<path>` for a nested repo or a worktree. With
+   one repo and no linked worktree, the panel looks and works as before. */
 const REPOS_TTL = 15000
 let reposSeq = 0, reposPending = null
 /** The repo the panel works on, or null when it works on the workspace folder the plain way (one repo, or no list). */
 function activeRepoEntry() {
   const list = state.repos || []
   if (!state.ws || !list.length) return null
+  const wt = worktreeEntry(state.repoActive)
+  if (wt) return wt
   // One repo: the workspace folder when it is a repo (the plain id), or the one nested repo a non-repo folder holds.
   if (list.length === 1) return list[0].isRoot ? null : list[0]
   return list.find((r) => r.path === state.repoActive) || null
@@ -825,16 +819,27 @@ function activeRepoId() {
   const e = activeRepoEntry()
   return e ? e.id : state.ws.workspaceId
 }
+/** The linked worktree whose id path is `path`, with its repo as `repo`; null when no repo lists it. */
+function worktreeEntry(path) {
+  for (const r of state.repos || []) for (const w of r.worktrees || []) if (w.path === path) return Object.assign({}, w, { repo: r })
+  return null
+}
+/** The rows of the repo select: each repo, then its linked worktrees, in the order the worker gives them. */
+function pickRows() {
+  return (state.repos || []).flatMap((r) => [{ kind: 'repo', entry: r }, ...(r.worktrees || []).map((w) => ({ kind: 'wt', entry: w, repo: r }))])
+}
+/** Whether `path` is a repo or a linked worktree of the list. */
+const knownRepoPath = (path) => typeof path === 'string' && pickRows().some((row) => row.entry.path === path)
 /** Whether there is a repo to work on: a workspace folder that is no repo needs a nested repo. */
 function hasRepoToShow() { return !!state.ws && (state.ws.rootIsRepo !== false || !!activeRepoEntry()) }
 /** Takes a `scm.repos` reply: the list, and the active repo the worker stored (the first repo when it names none). */
 function applyRepos(reply) {
   if (!reply || !Array.isArray(reply.repos)) { if (!state.repos) { state.repos = []; state.reposTruncated = false } return }
-  state.repos = reply.repos.filter((r) => r && typeof r.id === 'string' && typeof r.path === 'string')
+  const valid = (r) => r && typeof r.id === 'string' && typeof r.path === 'string'
+  state.repos = reply.repos.filter(valid).map((r) => (Array.isArray(r.worktrees) ? Object.assign({}, r, { worktrees: r.worktrees.filter(valid) }) : r))
   state.reposTruncated = !!reply.truncated
-  const has = (p) => typeof p === 'string' && state.repos.some((r) => r.path === p)
-  if (has(reply.active)) state.repoActive = reply.active
-  else if (state.repos.length && !has(state.repoActive)) state.repoActive = state.repos[0].path
+  if (knownRepoPath(reply.active)) state.repoActive = reply.active
+  else if (state.repos.length && !knownRepoPath(state.repoActive)) state.repoActive = state.repos[0].path
 }
 /** Asks the worker for the repos and the active one. `force` asks again even while a call is out. */
 function loadRepos(opts = {}) {
@@ -842,8 +847,8 @@ function loadRepos(opts = {}) {
   if (!ws) return Promise.resolve()
   if (reposPending && !opts.force) return reposPending
   const seq = ++reposSeq
-  // The select shows names and paths only, so no git runs in the repos.
-  const input = { workspaceId: ws.workspaceId, summary: false }
+  // The select shows names, paths and worktrees only: no `git status` runs in the repos, only `git worktree list`.
+  const input = { workspaceId: ws.workspaceId, summary: false, worktrees: true }
   const p = Promise.resolve().then(() => orca.plugin.request('scm.repos', input)).then((r) => r, () => null).then((reply) => {
     if (seq !== reposSeq || !state.ws || state.ws.workspaceId !== ws.workspaceId) return
     state.reposAt = Date.now()
@@ -861,7 +866,7 @@ function afterRepos() {
 function showActiveRepo(path) {
   // A list asked for before this change must not put the old active repo back.
   reposSeq++; reposPending = null
-  if (path === state.repoActive || !(state.repos || []).some((r) => r.path === path)) return
+  if (path === state.repoActive || !knownRepoPath(path)) return
   state.repoActive = path
   dropRepoData()
   render()
@@ -1148,34 +1153,26 @@ function renderRepos(s) {
   const counts = [s.behind ? s.behind + '↓' : '', s.ahead ? s.ahead + '↑' : ''].filter(Boolean).join(' ')
   const syncTitle = s.upstream ? `Sync${counts ? ' ' + counts : ''}` : 'Publish'
   const wts = state.worktrees
-  const curWt = wts.find((w) => w.isCurrent)
   let h = secHeader('repos', L('Repositories'), wts.length > 1 ? `<span class="pill">${wts.length}</span>` : '')
   if (open) {
-    // As in VS Code: the top row is the repository itself (the main checkout, where the repository lives) and a click on it
-    // shows that checkout; the linked worktrees sit under it. The one Orca is showing is highlighted and carries the actions.
-    const main = wts.find((w) => w.isMain) || curWt
-    const mainIsCurrent = !main || main.isCurrent
+    // One row: the repo or linked worktree the panel shows, picked in the select. Its worktrees are rows of the select.
     const tools = `<button class="ibtn ${state.syncing ? 'spin' : ''}" title="${esc(syncTitle)}" data-act="sync">${icon('refresh')}${counts ? `<span class="txtbtn">${esc(counts)}</span>` : ''}</button>` +
       prCreateButton(s) + btn('branchPlus', 'New branch', 'newBranch')
-    const mainAttrs = main ? `data-act="openWorktree" data-ws="${esc(main.workspaceId || '')}" data-current="${main.isCurrent ? 1 : 0}" title="${esc(main.path + '\nMain working tree (the original checkout)')}"` : ''
-    const branchLabel = mainIsCurrent
-      ? `<button class="branch-btn" data-act="branchMenu" title="Switch branch">${icon('branch')}<span>${esc(s.branch || 'HEAD (detached)')}</span></button>`
-      : `<span class="branch-btn static">${icon('branch')}<span>${esc(main.branch || 'detached @' + main.head)}</span></span>`
-    const moreMain = mainIsCurrent ? btn('more', 'More', 'repoMenu')
-      : (main.changes ? `<span class="pill" title="${main.changes} uncommitted change${main.changes === 1 ? '' : 's'}">${main.changes}</span>` : '') +
-        btn('more', 'More', 'wtMenu', `data-ws="${esc(main.workspaceId || '')}" data-current="0" data-path="${esc(main.path)}" data-name="${esc(main.branch || main.name)}" data-main="1"`)
-    const repoName = (activeRepoEntry() || {}).name || state.ws.repo || state.ws.name
-    // More than one repo: the name is a select of every repo; one repo: the plain name, as before.
-    const nameHTML = (state.repos || []).length > 1
+    const branchLabel = `<button class="branch-btn" data-act="branchMenu" title="Switch branch">${icon('branch')}<span>${esc(s.branch || 'HEAD (detached)')}</span></button>`
+    // A worktree shows the name of its repo; the branch chip names the worktree's branch.
+    const shown = activeRepoEntry()
+    const repoName = (shown && (shown.repo ? shown.repo.name : shown.name)) || state.ws.repo || state.ws.name
+    // More than one repo or worktree: the name is a select of them all; one repo: the plain name, as before.
+    const nameHTML = pickRows().length > 1
       ? `<button class="name repo-pick" id="repoPick" data-act="repoPick" aria-haspopup="listbox" aria-expanded="${repoPickOpen}" aria-label="${esc(L('Repository') + ': ' + repoName)}" title="${esc(L('Switch repository'))}"><span>${esc(repoName)}</span>${icon('chevD')}</button>`
       : `<span class="name">${esc(repoName)}</span>`
-    h += `<div class="row repo-row ${mainIsCurrent ? 'cur' : ''}" ${mainAttrs}>${icon('repo')}${nameHTML}${branchLabel}` +
-      `<span class="grow"></span><span class="tools">${mainIsCurrent ? tools : ''}${moreMain}</span></div>` + worktreesHTML(tools)
+    h += `<div class="row repo-row cur">${icon('repo')}${nameHTML}${branchLabel}` +
+      `<span class="grow"></span><span class="tools">${tools}${btn('more', 'More', 'repoMenu')}</span></div>`
   }
-  // A redraw replaces the select and the Worktrees group row; the keyboard focus stays on the one that had it.
-  const focused = document.activeElement && ['repoPick', 'wtGroup'].includes(document.activeElement.id) ? document.activeElement.id : null
+  // A redraw replaces the select; the keyboard focus stays on it.
+  const focused = document.activeElement && document.activeElement.id === 'repoPick'
   setHTML($('repos'), h)
-  if (focused && document.activeElement !== $(focused)) $(focused)?.focus()
+  if (focused && document.activeElement !== $('repoPick')) $('repoPick')?.focus()
 }
 
 /** The extension's "Create Pull Request" icon: offered on a clean tree, where the branch's commits are all there is to propose. */
@@ -1183,30 +1180,6 @@ function prCreateButton(s) {
   const c = state.prCurrent
   const clean = s.staged.length + s.changes.length + s.conflicts.length === 0
   return c && c.supported && c.canCreate && !c.pr && clean ? btn('prCreate', 'Create PR', 'prForm') : ''
-}
-
-/**
- * The Worktrees group: one group row with the count of linked worktrees, then one row per linked worktree; a click
- * on a worktree row shows that worktree's Orca workspace. The group is closed by default; closed, it still shows the
- * row of the worktree Orca is showing, so the user sees where they are and keeps its tools.
- */
-function worktreesHTML(tools) {
-  // The main checkout is the repository row above; only linked worktrees are listed here.
-  const list = state.worktrees.filter((w) => !w.isMain)
-  if (!list.length) return ''
-  const open = !state.collapsed.worktrees
-  const head = `<div class="row wt-grp" id="wtGroup" role="button" tabindex="0" data-act="toggle" data-key="worktrees" aria-expanded="${open}">` +
-    `${icon(open ? 'chevD' : 'chevR')}<span class="wtgname">${esc(L('Worktrees'))}</span><span class="pill">${list.length}</span></div>`
-  return head + (open ? list : list.filter((w) => w.isCurrent)).map((w) => {
-    const usable = w.isCurrent || !!w.workspaceId
-    const label = w.branch || 'detached @' + w.head
-    const tip = w.path + (w.isMain ? '\nMain working tree (the original checkout)' : '\nLinked worktree') + (usable ? '' : '\nNot open in Orca') + (w.locked ? '\nLocked' : '') + (w.changes ? `\n${w.changes} uncommitted change${w.changes === 1 ? '' : 's'}` : '')
-    return `<div class="row wt ${w.isCurrent ? 'cur' : ''} ${usable ? '' : 'off'}" data-act="openWorktree" data-ws="${esc(w.workspaceId || '')}" data-current="${w.isCurrent ? 1 : 0}" title="${esc(tip)}">` +
-      `<span class="ficon">${icon('branch')}</span><span class="wtname">${esc(label)}</span><span class="wtdir">${esc(w.name)}</span>` +
-      (w.locked ? '<span class="wtag">locked</span>' : '') +
-      (w.changes ? `<span class="pill" title="${w.changes} uncommitted change${w.changes === 1 ? '' : 's'}">${w.changes}</span>` : '') + (w.isCurrent ? `<span class="wtcheck">${icon('check')}</span>` + tools : '') +
-      (w.isCurrent ? btn('more', 'More', 'repoMenu') : btn('more', 'More', 'wtMenu', `data-ws="${esc(w.workspaceId || '')}" data-current="0" data-path="${esc(w.path)}" data-name="${esc(w.branch || w.name)}" data-locked="${w.locked ? 1 : ''}" data-main=""`)) + '</div>'
-  }).join('')
 }
 
 /**
@@ -2175,21 +2148,26 @@ function branchMenu(anchor) {
   void s
 }
 
-/** The list of the repo select: every repo of the scan with its relative path (`/` for the workspace folder). */
+/**
+ * The list of the repo select: every repo of the scan with its relative path (`/` for the workspace folder), and under
+ * each repo its linked worktrees, indented, with the branch (or `detached @<hash>`) and the folder name.
+ */
 let repoPickOpen = false
 function openRepoPick(anchor) {
-  const list = state.repos || []
-  const rows = list.map((r) => {
+  const rows = pickRows().map(({ kind, entry: r }) => {
     const on = r.path === state.repoActive
-    return `<button class="mi repo-opt${on ? ' on' : ''}" role="option" aria-selected="${on}" data-menu="pickRepo" data-path="${esc(r.path)}">` +
-      `<span class="check">${on ? icon('check') : ''}</span><span class="lbl">${esc(r.name)}</span><span class="hint">${esc(r.path || '/')}</span></button>`
+    const wt = kind === 'wt'
+    const label = wt ? r.branch || 'detached @' + r.head : r.name
+    const hint = wt ? r.name : r.path || '/'
+    return `<button class="mi repo-opt${wt ? ' wt-opt' : ''}${on ? ' on' : ''}" role="option" aria-selected="${on}" data-menu="pickRepo" data-path="${esc(r.path)}">` +
+      `<span class="check">${on ? icon('check') : ''}</span>${icon(wt ? 'worktree' : 'repo')}<span class="lbl">${esc(label)}</span><span class="hint">${esc(hint)}</span></button>`
   }).join('')
   const more = state.reposTruncated ? `<div class="quiet">${esc(L('More than 50 repositories: not all are listed.'))}</div>` : ''
   openMenu(anchor, `<div class="repo-list" role="listbox" aria-label="${esc(L('Repositories'))}">${rows}</div>${more}`, (m) => {
     const box = m.querySelector('.repo-list')
     const opts = [...box.querySelectorAll('.repo-opt')]
     ;(opts.find((o) => o.classList.contains('on')) || opts[0])?.focus()
-    // Arrows, Home and End move between the repos, Enter picks one, Escape and Tab close the list.
+    // Arrows, Home and End move over the repo and worktree rows, Enter picks one, Escape and Tab close the list.
     box.addEventListener('keydown', (e) => {
       const i = opts.indexOf(document.activeElement)
       const go = (n) => { e.preventDefault(); opts[(n + opts.length) % opts.length]?.focus() }
@@ -2449,17 +2427,6 @@ const actions = {
       mi(state.avatarPhotos === 'yes' ? 'Hide Avatars' : 'Show Avatars', 'togglePhotosMenu') +
       mi(state.hideMerges ? 'Show Merge Commits' : 'Hide Merge Commits', 'toggleMerges') +
       '<div class="msep"></div>' + mi('Refresh', 'reloadHistoryMenu'))
-  },
-  // The "…" on a worktree row: the current one gets the full repository menu; another one gets the actions that make sense there.
-  wtMenu(el) {
-    if (el.dataset.current === '1') { repoMenuAnchor = el; menuNav = drawRepoMenu; drawRepoMenu(''); return }
-    const ws = el.dataset.ws, a = `data-ws="${esc(ws)}"`, p = `data-path="${esc(el.dataset.path || '')}"`
-    openMenu(el, mi('Open', 'openWt', a, !ws, ws ? '' : 'Not open in Orca', 'open') + '<div class="msep"></div>' +
-      mi('Reveal in File Explorer', 'wtAct', `${p} data-do="reveal"`, false, '', 'file') + mi('Copy Path', 'wtAct', `${p} data-do="copyPath"`, false, '', 'copy') + '<div class="msep"></div>' +
-      mi('Pull', 'wtDo', `${a} data-do="pull"`, !ws, '', 'down') + mi('Push', 'wtDo', `${a} data-do="push"`, !ws, '', 'up') +
-      mi('Sync', 'wtDo', `${a} data-do="sync"`, !ws, '', 'refresh') + mi('Fetch', 'wtDo', `${a} data-do="fetch"`, !ws, '', 'refresh') +
-      (el.dataset.locked ? '<div class="msep"></div>' + mi('Unlock Worktree', 'wtAct', `${p} data-do="unlock"`) : '') +
-      (el.dataset.main ? '' : '<div class="msep"></div>' + mi('Delete Worktree…', 'wtRemove', `${p} data-name="${esc(el.dataset.name || '')}"`, false, '', 'discard')))
   },
   // Removing a worktree deletes its folder, so it is asked for once; the branch itself is kept.
   wtRemoveAsk(el, anchor) {
@@ -2827,13 +2794,6 @@ const actions = {
     const msg = `Discard changes to ${n} file${n === 1 ? '' : 's'} in "${baseName(el.dataset.folder)}"? This cannot be undone.`
     confirmMenu(el, msg, `Discard ${n} file${n === 1 ? '' : 's'}`, () => mutate('scm.discard', { paths }), true)
   },
-  // Shows the other worktree's Orca workspace; Orca then reports the new focus and this panel follows.
-  openWorktree(el) {
-    if (el.dataset.current === '1') return
-    if (!el.dataset.ws) { toast('This worktree is not open in Orca'); return }
-    state.wtAt = 0
-    run(() => req('scm.worktreeOpen', { target: el.dataset.ws }))
-  },
   // Expanding a commit loads its files once; a commit never changes, so the answer is cached for good.
   async toggleCommitFiles(el) {
     const hash = el.dataset.hash
@@ -2848,9 +2808,10 @@ const actions = {
 }
 
 const menuActions = {
-  // A pick in the repo select: the worker stores it, then the panel and every Commit Graph tab show that repo.
+  // A pick in the repo select (a repo or a worktree): the worker stores it, then the panel and every Commit Graph tab
+  // show it.
   async pickRepo(item) {
-    const entry = (state.repos || []).find((r) => r.path === item.dataset.path)
+    const entry = (pickRows().find((row) => row.entry.path === item.dataset.path) || {}).entry
     $('repoPick')?.focus()
     if (!entry || entry.path === state.repoActive) return
     try {
@@ -2903,7 +2864,6 @@ const menuActions = {
   clearAuthor() { state.authorFilter = ''; saveSnapshot(); loadHistory() },
   toggleMerges() { state.hideMerges = !state.hideMerges; saveSnapshot(); loadHistory() },
   togglePhotosMenu() { actions.togglePhotos(commitsAnchor || document.body) },
-  wtDo(el) { run(async () => { await req('scm.sync', { action: el.dataset.do, workspaceId: el.dataset.ws }); state.wtAt = 0; await loadExtras() }) },
   // Right-click on a changed file.
   fOpenChanges(el) { actions.openDiffTab(el) },
   fOpenFile(el) { actions.openFile(el) },
@@ -3052,9 +3012,6 @@ const menuActions = {
   },
   async openRepoRemote() { await openRemote({ kind: 'repo' }) },
   revealRepo() { const w = state.worktrees.find((x) => x.isCurrent); if (w) run(() => req('scm.worktreeAction', { path: w.path, action: 'reveal' })) },
-  // Per-worktree actions from a worktree row's "…" menu.
-  wtAct(el) { run(async () => { await req('scm.worktreeAction', { path: el.dataset.path, action: el.dataset.do }); if (el.dataset.do === 'copyPath') toast('Path copied'); if (el.dataset.do === 'unlock') { state.wtAt = 0; await loadExtras() } }) },
-  wtRemove(el) { actions.wtRemoveAsk(el, el) },
   openWt(el) { if (el.dataset.ws) { state.wtAt = 0; run(() => req('scm.worktreeOpen', { target: el.dataset.ws })) } },
   cloneRepo() {
     promptMenu(repoMenuAnchor || document.body, 'https://github.com/owner/repo.git', 'Clone next to this repository', (url) =>
@@ -3150,8 +3107,6 @@ document.addEventListener('click', (e) => {
 })
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeMenu()
-  // The Worktrees group row opens and closes from the keyboard too.
-  if (e.target && e.target.id === 'wtGroup' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); actions.toggle(e.target) }
   // The repo select opens from the keyboard as a select does: Enter, Space, or an arrow.
   if (e.target && e.target.id === 'repoPick' && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) {
     e.preventDefault()
@@ -3411,7 +3366,7 @@ orca.plugin.on('scm.refresh', () => { refresh({ repos: true }) })
 // A repo picked in a Commit Graph tab (or by another panel): the worker tells every panel, and this one follows.
 orca.plugin.on('scm.activeRepoChanged', (p) => {
   if (!p || !state.ws || p.workspaceId !== state.ws.workspaceId || typeof p.active !== 'string') return
-  if ((state.repos || []).some((r) => r.path === p.active)) { if (repoPickOpen) closeMenu(); showActiveRepo(p.active); return }
+  if (knownRepoPath(p.active)) { if (repoPickOpen) closeMenu(); showActiveRepo(p.active); return }
   // A repo this list does not have yet: the list is read again, with the new active repo.
   void loadRepos({ force: true }).then(afterRepos)
 })

@@ -8,7 +8,7 @@ import {
   type Stats
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, delimiter, dirname, join, resolve, sep } from 'node:path'
+import { basename, delimiter, dirname, join, relative, resolve, sep } from 'node:path'
 import type { ScmPrCompare, ScmStatus } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assertSafeBranch, assertSafePaths, coded, parseStatus } from './git'
@@ -36,7 +36,7 @@ import { assertSafeCompareRef, buildSearchLogArgs, parseSearchQuery } from './se
 import { FILE_HISTORY_FORMAT, parseFileHistory, parsePorcelainBlame } from './blame'
 import { buildRebaseTodo, parseReflog, REFLOG_FORMAT } from './rebase'
 import { findRepos, isRepoPathShape, makeRepoId, parseRepoId } from './repos'
-import type { ActiveRepoReply, RepoEntry } from './protocol'
+import type { ActiveRepoReply, RepoEntry, RepoWorktree } from './protocol'
 
 const MAX_DIFF_BYTES = 200_000
 const MAX_EDIT_BYTES = 2_000_000
@@ -303,16 +303,42 @@ function nestedFolder(root: string, rel: string): string | null {
   }
 }
 
-/**
- * True when `dir` is the top of its own Git work tree. An empty or broken `.git` folder makes git use the repo
- * above it, so such a folder must never stand for a repo.
- */
-async function ownWorkTree(dir: string): Promise<boolean> {
+/** The real path of `p` (macOS reports /private/var for /var), or `p` itself when it cannot be resolved. */
+function realPathOf(p: string): string {
   try {
-    const out = await git(dir, ['rev-parse', '--show-cdup'], [0])
-    return out.stdout.trim() === ''
+    return realpathSync(p)
   } catch {
-    return false
+    return p
+  }
+}
+
+/**
+ * What git makes of a folder: `own` when it is the top of its own Git work tree (an empty or broken `.git` folder
+ * makes git use the repo above it, so such a folder must never stand for a repo), `common` the real path of its
+ * repository's shared Git folder, and `linked` when it is a linked worktree (its own Git folder is then
+ * `<common>/worktrees/<name>`). Null when git cannot read it.
+ */
+async function probeRepo(dir: string): Promise<{ own: boolean; common: string; linked: boolean } | null> {
+  try {
+    const [cdup = '', gitDir = '', common = ''] = (await git(dir, ['rev-parse', '--show-cdup', '--absolute-git-dir', '--git-common-dir'], [0])).stdout.split('\n')
+    if (!gitDir.trim() || !common.trim()) return null
+    const shared = realPathOf(resolve(dir, common.trim()))
+    return { own: cdup.trim() === '', common: shared, linked: realPathOf(gitDir.trim()) !== shared }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The name git gives a linked worktree (the folder `<common>/worktrees/<name>` its `.git` file points to); `''` for a
+ * main working tree, whose `.git` is a folder.
+ */
+function worktreeAdminName(dir: string): string {
+  try {
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(join(dir, '.git'), 'utf8'))
+    return m ? basename(m[1]!) : ''
+  } catch {
+    return ''
   }
 }
 
@@ -321,12 +347,20 @@ const SCAN_TTL_MS = 30_000
 
 export default function activate(orca: OrcaWorkerApi): void {
   type Scan = { root: string; at: number; paths: string[]; truncated: boolean }
+  /**
+   * The linked worktrees of the repos of a scan, from `git worktree list` of each repo: the rows of each repo (by its
+   * path), and the folder of each worktree by the path its id holds.
+   */
+  type Worktrees = { root: string; at: number; scanAt: number; byRepo: Map<string, RepoWorktree[]>; folders: Map<string, string> }
   // The last scan of each workspace folder, and the scans running now, so two requests share one walk.
   const scans = new Map<string, Scan>()
   const scanning = new Map<string, { started: number; job: Promise<Scan> }>()
   // The active repo of each workspace (its relative path): one per workspace, shared by the panel and every Commit
   // Graph tab. Kept in `orca.storage` under `active:<workspaceId>`, so it outlives a restart of the worker or of Orca.
   const activeRepo = new Map<string, string>()
+  // The last worktree lists of each workspace, and the ones being read now.
+  const worktreeLists = new Map<string, Worktrees>()
+  const worktreeListing = new Map<string, { started: number; job: Promise<Worktrees> }>()
 
   /** The workspaces Orca lists; their folders are the ones git runs in with the repo's own config. */
   async function listWorkspaces() {
@@ -353,9 +387,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     const started = Date.now()
     const job = findRepos(root)
       .then(async ({ paths, truncated }) => {
+        const info = await mapLimit(paths, 8, (p) => probeRepo(p ? join(root, ...p.split('/')) : root))
         // A folder with a `.git` entry that is not its own work tree (an empty or broken `.git`) is left out.
-        const own = await mapLimit(paths, 8, async (p) => p === '' || ownWorkTree(join(root, ...p.split('/'))))
-        const scan = { root, at: started, paths: paths.filter((_, i) => own[i]), truncated }
+        const kept = paths.filter((p, i) => p === '' || !!info[i]?.own)
+        // A linked worktree of a repo the scan lists is no repo of its own: it shows under that repo, from
+        // `git worktree list`. One whose repo is not in the workspace folder stays, as nothing else lists it.
+        const probed = new Map(paths.map((p, i) => [p, info[i]] as const))
+        const repos = new Set(kept.flatMap((p) => { const r = probed.get(p); return r && (p === '' || !r.linked) ? [r.common] : [] }))
+        const listed = kept.filter((p) => { const r = probed.get(p); return p === '' || !r || !r.linked || !repos.has(r.common) })
+        const scan = { root, at: started, paths: listed, truncated }
         scans.set(workspaceId, scan)
         return scan
       })
@@ -367,23 +407,112 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   /**
-   * A repo id to its workspace and folder. The workspace id alone is the workspace folder; a nested id is accepted
-   * only when the last scan of that workspace found its path, after one fresh scan when it did not. A path no scan can
-   * list (absolute, `..`, an empty or hidden segment, `node_modules`) is refused before any scan or git.
+   * Reads the linked worktrees of every repo of a scan. A worktree's id path is its folder relative to the workspace
+   * folder when that is a path a scan could list, else `<repo path>@<git's name of the worktree>` (`@` alone after
+   * the repo path for a main working tree): a worktree outside the workspace folder still gets an id with no `..`.
+   * The repo's own folder, bare and prunable entries, and folders the scan lists as repos are left out.
    */
-  async function repoOf(id: string): Promise<{ workspaceId: string; rel: string; cwd: string }> {
+  async function readWorktrees(ws: { id: string; path: string }, scan: Scan, started: number): Promise<Worktrees> {
+    const root = realPathOf(ws.path)
+    const known = new Set(scan.paths)
+    const lists = await mapLimit(scan.paths, 8, async (p) => {
+      const cwd = p ? nestedFolder(ws.path, p) : ws.path
+      if (!cwd) return { mine: '', listed: [] }
+      try {
+        return { mine: realPathOf(cwd), listed: parseWorktreeList((await git(cwd, ['worktree', 'list', '--porcelain'])).stdout) }
+      } catch {
+        return { mine: '', listed: [] }
+      }
+    })
+    const byRepo = new Map<string, RepoWorktree[]>()
+    const folders = new Map<string, string>()
+    scan.paths.forEach((repo, i) => {
+      const rows: RepoWorktree[] = []
+      const { mine, listed } = lists[i]!
+      for (const w of listed) {
+        if (w.bare || w.prunable) continue
+        const real = realPathOf(w.path)
+        if (real === mine || real === root) continue
+        const inside = relative(root, real).split(sep).join('/')
+        const key = isRepoPathShape(inside) ? inside : `${repo}@${worktreeAdminName(w.path)}`
+        if (known.has(key) || folders.has(key)) continue
+        folders.set(key, w.path)
+        rows.push({ id: makeRepoId(ws.id, key), path: key, name: basename(w.path), head: w.head.slice(0, 7), ...(w.branch ? { branch: w.branch } : {}) })
+      }
+      if (rows.length) byRepo.set(repo, rows)
+    })
+    const lists2 = { root: ws.path, at: started, scanAt: scan.at, byRepo, folders }
+    worktreeLists.set(ws.id, lists2)
+    return lists2
+  }
+
+  /**
+   * The worktree lists of a scan's repos. With `since`, only lists read at or after that time are used; without it,
+   * the last lists of this scan inside `SCAN_TTL_MS`.
+   */
+  async function worktreesOf(ws: { id: string; path: string }, scan: Scan, since?: number): Promise<Worktrees> {
+    const fits = (w: Worktrees | null | undefined, at: number) =>
+      !!w && w.root === ws.path && w.scanAt === scan.at && (since === undefined ? Date.now() - at < SCAN_TTL_MS : at >= since)
+    const cached = worktreeLists.get(ws.id)
+    if (cached && fits(cached, cached.at)) return cached
+    const running = worktreeListing.get(ws.id)
+    if (running) {
+      const lists = await running.job.catch(() => null)
+      if (lists && fits(lists, running.started)) return lists
+    }
+    const started = Date.now()
+    const job = readWorktrees(ws, scan, started).finally(() => {
+      if (worktreeListing.get(ws.id)?.job === job) worktreeListing.delete(ws.id)
+    })
+    worktreeListing.set(ws.id, { started, job })
+    return job
+  }
+
+  /**
+   * The folder of a repo path (or a worktree's id path) in a scan: a repo the scan lists, or a linked worktree of one.
+   * Null when it is neither, or its folder or `.git` is gone.
+   */
+  async function locate(ws: { id: string; path: string }, scan: Scan, path: string, since?: number): Promise<{ cwd: string; worktree: boolean } | null> {
+    if (scan.paths.includes(path)) {
+      const cwd = path ? nestedFolder(ws.path, path) : ws.path
+      return cwd ? { cwd, worktree: false } : null
+    }
+    const dir = (await worktreesOf(ws, scan, since)).folders.get(path)
+    return dir && existsSync(join(dir, '.git')) ? { cwd: dir, worktree: true } : null
+  }
+
+  /**
+   * A repo path (or a worktree's id path) of a workspace to its folder: in the last scan and worktree lists, then in
+   * fresh worktree lists, then in a fresh scan, so a repo or worktree made since is found. A repo the scan lists
+   * whose folder is gone is refused at once.
+   */
+  async function locateFresh(ws: { id: string; path: string }, path: string): Promise<{ scan: Scan; hit: { cwd: string; worktree: boolean } | null }> {
+    const asked = Date.now()
+    let scan = await scanOf(ws.id, ws.path)
+    let hit = await locate(ws, scan, path)
+    if (hit || scan.paths.includes(path)) return { scan, hit }
+    hit = await locate(ws, scan, path, asked)
+    if (hit || scan.at >= asked) return { scan, hit }
+    scan = await scanOf(ws.id, ws.path, asked)
+    return { scan, hit: await locate(ws, scan, path, asked) }
+  }
+
+  /**
+   * A repo id to its workspace and folder. The workspace id alone is the workspace folder; a nested id is accepted
+   * only when the last scan of that workspace found its path, or `git worktree list` of a repo it found names it as a
+   * linked worktree, after one fresh look when it did not. A path no scan can list (absolute, `..`, an empty or
+   * hidden segment, `node_modules`) is refused before any scan or git.
+   */
+  async function repoOf(id: string): Promise<{ workspaceId: string; rel: string; cwd: string; worktree: boolean }> {
     const { workspaces } = await listWorkspaces()
     const parsed = parseRepoId(id, workspaces.map((w) => w.id))
     const ws = parsed && workspaces.find((w) => w.id === parsed.workspaceId)
     if (!parsed || !ws) throw coded('invalid_params', 'Unknown workspace.')
-    if (!parsed.path) return { workspaceId: ws.id, rel: '', cwd: ws.path }
+    if (!parsed.path) return { workspaceId: ws.id, rel: '', cwd: ws.path, worktree: false }
     if (!isRepoPathShape(parsed.path)) throw coded('invalid_params', 'Unknown repository.')
-    const asked = Date.now()
-    let scan = await scanOf(ws.id, ws.path)
-    if (!scan.paths.includes(parsed.path) && scan.at < asked) scan = await scanOf(ws.id, ws.path, asked)
-    const cwd = scan.paths.includes(parsed.path) ? nestedFolder(ws.path, parsed.path) : null
-    if (!cwd) throw coded('invalid_params', 'Unknown repository.')
-    return { workspaceId: ws.id, rel: parsed.path, cwd }
+    const { hit } = await locateFresh(ws, parsed.path)
+    if (!hit) throw coded('invalid_params', 'Unknown repository.')
+    return { workspaceId: ws.id, rel: parsed.path, cwd: hit.cwd, worktree: hit.worktree }
   }
 
   async function folder(repoId: string): Promise<string> {
@@ -392,8 +521,23 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   /** Opens a file of a repo in Orca: Orca takes the workspace's own id and a path relative to the workspace folder. */
   async function openInEditor(repoId: string, path: string): Promise<void> {
-    const { workspaceId, rel } = await repoOf(repoId)
-    await orca.host.call('editor.open', { workspaceId, path: rel ? join(rel, path) : path })
+    const { workspaceId, rel, cwd, worktree } = await repoOf(repoId)
+    if (!worktree) {
+      await orca.host.call('editor.open', { workspaceId, path: rel ? join(rel, path) : path })
+      return
+    }
+    // A linked worktree: its folder inside this workspace folder, or else inside another workspace Orca has open.
+    const { workspaces } = await listWorkspaces()
+    const real = realPathOf(cwd)
+    const holders = [...workspaces.filter((w) => w.id === workspaceId), ...workspaces.filter((w) => w.id !== workspaceId)]
+    for (const w of holders) {
+      const from = relative(realPathOf(w.path), real)
+      if (from === '' || (!from.startsWith('..') && !from.startsWith(sep) && !/^[A-Za-z]:/.test(from))) {
+        await orca.host.call('editor.open', { workspaceId: w.id, path: from ? join(from, path) : path })
+        return
+      }
+    }
+    throw new Error('This worktree is outside the workspace folder and not open in Orca, so its files cannot open in a tab.')
   }
 
   /** Which unfinished operation, if any, left this repository's control files behind. */
@@ -537,10 +681,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     orca.panels.post('scm.activeRepoChanged', { workspaceId, active: path, id: makeRepoId(workspaceId, path) })
   }
 
-  /** The active repo among the repos a scan found: the stored one, else the workspace folder, else the first repo. */
-  async function activeIn(workspaceId: string, scan: Scan): Promise<string> {
-    const stored = await storedActive(workspaceId)
+  /**
+   * The active repo among the repos a scan found and their linked worktrees: the stored one, else the workspace
+   * folder, else the first repo.
+   */
+  async function activeIn(ws: { id: string; path: string }, scan: Scan): Promise<string> {
+    const stored = await storedActive(ws.id)
     if (stored !== null && scan.paths.includes(stored)) return stored
+    if (stored && (await locate(ws, scan, stored))) return stored
     return scan.paths[0] ?? ''
   }
 
@@ -555,7 +703,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     }))
   }
 
-  orca.panels.handle('scm.repos', async ({ workspaceId, skip, active, rescan, summary }) => {
+  orca.panels.handle('scm.repos', async ({ workspaceId, skip, active, rescan, summary, worktrees }) => {
     const asked = Date.now()
     const { workspaces } = await listWorkspaces()
     // Only a workspace's own id: a nested id names one repo, not the folder to scan.
@@ -571,7 +719,11 @@ export default function activate(orca: OrcaWorkerApi): void {
       const cwd = entry.path ? nestedFolder(ws.path, entry.path) : ws.path
       return cwd ? { ...entry, ...(await repoSummary(cwd)) } : entry
     })
-    return { repos, truncated: scan.truncated, active: await activeIn(ws.id, scan) }
+    if (worktrees !== true) return { repos, truncated: scan.truncated, active: await activeIn(ws, scan) }
+    // The linked worktrees of each repo that is on, read fresh: the panel's select lists them under their repo.
+    const lists = await worktreesOf(ws, scan, asked)
+    const withWorktrees = repos.map((r) => (off.has(r.path) ? r : { ...r, worktrees: lists.byRepo.get(r.path) ?? [] }))
+    return { repos: withWorktrees, truncated: scan.truncated, active: await activeIn(ws, scan) }
   })
 
   /** The stored active repo of the workspace a repo id belongs to, with the repos of its last scan (no git run). */
@@ -580,15 +732,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     const parsed = parseRepoId(workspaceId, workspaces.map((w) => w.id))
     const ws = parsed && workspaces.find((w) => w.id === parsed.workspaceId)
     if (!parsed || !ws) throw coded('invalid_params', 'Unknown workspace.')
-    const asked = Date.now()
     let scan = await scanOf(ws.id, ws.path)
     if (path !== undefined) {
-      // A repo made after the last scan is found by one fresh scan before it is refused.
-      if (!scan.paths.includes(path) && scan.at < asked) scan = await scanOf(ws.id, ws.path, asked)
-      if (!scan.paths.includes(path) || (path !== '' && !nestedFolder(ws.path, path))) throw coded('invalid_params', 'Unknown repository.')
+      // A repo or worktree made after the last look is found by one fresh look before it is refused.
+      const found = await locateFresh(ws, path)
+      scan = found.scan
+      if (!found.hit || (path === '' && !scan.paths.includes(''))) throw coded('invalid_params', 'Unknown repository.')
       await setActive(ws.id, path)
     }
-    const active = await activeIn(ws.id, scan)
+    const active = await activeIn(ws, scan)
     return { workspaceId: ws.id, active, id: makeRepoId(ws.id, active), repos: entriesOf(ws, scan), truncated: scan.truncated }
   }
 
