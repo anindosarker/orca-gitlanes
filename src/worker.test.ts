@@ -770,6 +770,45 @@ test('scm.log gives the kind of each label: a local branch with a slash is local
   }
 })
 
+test('scm.log with worktrees: true gives the worktree list the graph reads: branch, HEAD and folder of each, detached too (D26)', async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'scm-graph-wt-')))
+  try {
+    const repo = join(base, 'repo')
+    nestedRepo(repo, 'main')
+    const first = sh(repo, 'rev-parse', 'HEAD').trim()
+    sh(repo, 'worktree', 'add', '-q', '-b', 'feat-1', join(base, 'wt1'))
+    writeFileSync(join(repo, 'f.txt'), 'two\n')
+    sh(repo, 'commit', '-q', '-am', 'second')
+    const second = sh(repo, 'rev-parse', 'HEAD').trim()
+    sh(repo, 'worktree', 'add', '-q', '--detach', join(base, '03'), first)
+    // A worktree whose folder is gone is left out.
+    sh(repo, 'worktree', 'add', '-q', '-b', 'gone', join(base, 'gone'))
+    rmSync(join(base, 'gone'), { recursive: true, force: true })
+    const worker = await mountWorker(main, { host: activeHost(repo) })
+
+    const plain = await worker.request('scm.log', { workspaceId: 'w1', limit: 30, skip: 0, all: true })
+    assert.equal(plain.worktrees, undefined)
+    const reply = await worker.request('scm.log', { workspaceId: 'w1', limit: 30, skip: 0, all: true, worktrees: true })
+    assert.equal(reply.commits.length, 2)
+    // The main checkout first, then the linked worktrees in the order git lists them.
+    const order = sh(repo, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => basename(l.slice(9)))
+    const rows: Record<string, unknown> = {
+      repo: { path: repo, name: 'repo', branch: 'main', head: second, detached: false, isMain: true },
+      wt1: { path: join(base, 'wt1'), name: 'wt1', branch: 'feat-1', head: first, detached: false, isMain: false },
+      '03': { path: join(base, '03'), name: '03', branch: null, head: first, detached: true, isMain: false }
+    }
+    assert.deepEqual(reply.worktrees, order.filter((name) => name !== 'gone').map((name) => rows[name!]))
+    assert.equal(order[0], 'repo')
+    // A later page reads the list again, so a removed worktree is gone after the next load.
+    sh(repo, 'worktree', 'remove', join(base, 'wt1'))
+    const again = await worker.request('scm.log', { workspaceId: 'w1', limit: 30, skip: 1, all: true, worktrees: true })
+    assert.deepEqual(again.worktrees?.map((w) => w.name), ['repo', '03'])
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
 test('a linked worktree folder inside the workspace folder is no repo: it is listed under its repo, and works by its id', async () => {
   const base = mkdtempSync(join(tmpdir(), 'scm-worktrees-'))
   try {

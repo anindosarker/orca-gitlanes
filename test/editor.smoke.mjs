@@ -1524,7 +1524,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   const lightCss = css.slice(css.indexOf('@media (prefers-color-scheme: light)', css.indexOf('.g-badge.lc')))
   check(/\.g-badge\.lc \{ border-color: var\(--lc\); color: var\(--lc\); \}/.test(css) &&
     /^@media \(prefers-color-scheme: light\) \{[^@]*\.g-badge\.lc \{[^}]*color: color-mix\(in srgb, var\(--lc\) 55%, #000\)/.test(lightCss) &&
-    /^@media \(prefers-color-scheme: light\) \{[^@]*\.g-badge\.head \{[^}]*color: #1d4ed8/.test(lightCss),
+    /^@media \(prefers-color-scheme: light\) \{[^@]*\.g-badge\.filled \{ background: #2563eb;[^}]*color: #fff/.test(lightCss),
     'a lane chip takes its color from --lc, and on a light theme its text and the head chip are darker: ' + lightCss.slice(0, 80))
   check(refCell(H2).children.length === 0 && refCell(H2).style.width === refCell(HASH).style.width && row(H2).children[2].classList.contains('g-sub') &&
     row(H2).querySelector('.g-cell-graph').style.width === row(HASH).querySelector('.g-cell-graph').style.width,
@@ -1682,6 +1682,88 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   }
   check(seenMsg.join() === 'SAD,AD,D' && dateMsg, 'in the With message layout a narrower list hides the hash first, then the author, and the date always shows: ' + seenMsg.join())
   t.w.close()
+}
+
+// ---- GitLanes: worktree and current branch chips (D26) ----
+{
+  const H2 = 'b'.repeat(40), H3 = 'c'.repeat(40)
+  const commits = (head) => [
+    { hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', refs: [head === 'main' ? 'HEAD -> main' : 'main', 'origin/main'], refKinds: [head === 'main' ? 'head' : 'local', 'remote'], parents: [H2], subject: 'Fix price' },
+    { hash: H2, short: 'bbbbbbb', author: 'Bob', date: '2 hours ago', refs: [head === 'feat-login' ? 'HEAD -> feat-login' : 'feat-login', 'no-flash'], refKinds: [head === 'feat-login' ? 'head' : 'local', 'local'], parents: [H3], subject: 'Add cart' },
+    { hash: H3, short: 'ccccccc', author: 'Cy', date: '3 hours ago', refs: ['tag: v0'], refKinds: ['tag'], parents: [], subject: 'Init' }
+  ]
+  const MAIN = { path: '/repo', name: 'repo', branch: 'main', head: HASH, detached: false, isMain: true }
+  const WT1 = { path: '/repo.worktrees/wt1', name: 'wt1', branch: 'feat-login', head: H2, detached: false, isMain: false }
+  const WT3 = { path: '/repo.worktrees/03', name: '03', branch: null, head: H3, detached: true, isMain: false }
+  const wtTab = (store = {}, head = 'main', worktrees = [MAIN, WT1, WT3]) => {
+    const list = commits(head)
+    const t = mount({
+      files: [{ path: 'src/a.ts', status: 'M', added: 2, removed: 1 }], store,
+      extra: {
+        'scm.log': (i) => ({ commits: list, graph: list.map(() => ({ lane: 0, color: 1, top: [], bottom: [], width: 1 })), ...(i.worktrees ? { worktrees: t.worktrees } : {}) }),
+        'scm.commitInfo': (i) => { const c = list.find((x) => x.hash === i.hash); return { ...c, email: 'a@x.io', timestamp: 1700000000, message: c.subject } }
+      }
+    })
+    t.worktrees = worktrees
+    return t
+  }
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
+  const stubText = JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })
+  const TIP = 'Worktree: wt1\n/repo.worktrees/wt1'
+  for (const store of [{ graphRefLayout: 'column', graphRefWidth: 600 }, { graphRefLayout: 'message' }]) {
+    const L = store.graphRefLayout
+    const t = wtTab(store)
+    await t.open(stubText); await settle()
+    const d = t.d
+    check(t.calls.filter(([n]) => n === 'scm.log').every(([, i]) => i.worktrees === true), L + ': the tab asks scm.log for the worktree list')
+    const row = (h) => d.querySelector('.g-row[data-hash="' + h + '"]')
+    const chips = (h) => [...row(h).querySelectorAll('.g-badge:not(.g-more)')]
+    const chip = (h, name) => chips(h).find((c) => c.textContent === name)
+    const parts = (c) => [...c.children].map((e) => e.classList.contains('g-wt') ? 'wt:' + e.querySelector('svg')?.dataset.icon : e.tagName === 'svg' ? 'ico:' + e.dataset.icon : e.className)
+    // Task 13, box 1: the worktree part on the left: the worktree icon, the divider, then the branch icon and name.
+    const fl = chip(H2, 'feat-login')
+    check(fl && fl.classList.contains('wt') && parts(fl).join() === 'wt:worktree,ico:branch,g-name' && fl.querySelector('.g-wt').getAttribute('title') === TIP,
+      L + ': a branch of a linked worktree starts with the worktree icon, then the branch icon and name; its worktree part has the tooltip Worktree: wt1 and the path: ' + parts(fl || d.body).join())
+    check(fl.title === 'feat-login' && fl.classList.contains('lc') && !fl.classList.contains('filled'), L + ': the worktree chip keeps its lane color and its name as its title')
+    const nf = chip(H2, 'no-flash')
+    check(nf && !nf.querySelector('.g-wt') && parts(nf).join() === 'ico:branch', L + ': a plain branch has no worktree mark')
+    // Task 13, box 2: a detached linked worktree has a chip of its own; the main checkout has no mark.
+    const wt3 = chip(H3, '03')
+    check(wt3 && wt3.classList.contains('worktree') && wt3.querySelector('svg.g-ico')?.dataset.icon === 'worktree' && wt3.title === 'Worktree: 03\n/repo.worktrees/03' && !wt3.classList.contains('lc'),
+      L + ': a detached linked worktree has a chip with the worktree icon and its folder name, with the worktree tooltip: ' + row(H3).textContent)
+    check(!chip(HASH, 'main').querySelector('.g-wt') && !d.querySelector('.g-row .g-badge[title^="Worktree: repo"]') && !row(HASH).textContent.includes('repo'),
+      L + ': the main checkout gets no worktree mark')
+    // Task 13, box 3: the HEAD -> chip is filled; the other chips are not.
+    const filled = [...d.querySelectorAll('.g-row .g-badge.filled')]
+    check(filled.length === 1 && filled[0].textContent === 'main' && filled[0].classList.contains('head'), L + ': only the HEAD -> chip has the filled class: ' + filled.map((c) => c.textContent).join())
+    t.w.close()
+  }
+  // The +N list shows the worktree marks too.
+  {
+    const t = wtTab({ graphRefLayout: 'column', graphRefWidth: 80 })
+    await t.open(stubText); await settle()
+    await t.click('.g-row[data-hash="' + H2 + '"] .g-more'); await settle()
+    const fl = [...(t.d.getElementById('graphLabelsList')?.querySelectorAll('.g-badge') || [])].find((c) => c.textContent === 'feat-login')
+    check(fl && fl.firstElementChild?.classList.contains('g-wt') && fl.querySelector('.g-wt').getAttribute('title') === TIP, 'the list of every label shows the worktree mark at the left of the chip')
+    t.w.close()
+  }
+  // The tab shows the linked worktree: its current branch is filled, with the worktree part at its left.
+  {
+    const t = wtTab({ graphRefLayout: 'column', graphRefWidth: 600 }, 'feat-login')
+    await t.open(stubText); await settle()
+    const d = t.d
+    const filled = [...d.querySelectorAll('.g-row .g-badge.filled')]
+    check(filled.length === 1 && filled[0].textContent === 'feat-login' && filled[0].firstElementChild?.classList.contains('g-wt') && !filled[0].classList.contains('lc'),
+      'the current branch of the worktree the tab shows is filled, with the worktree part at its left')
+    const css = d.querySelector('style').textContent
+    check(/\.g-badge\.filled \{ background: #3b82f6;[^}]*color: #fff/.test(css) && /\.g-badge \.g-wt \{[^}]*border-right: 1px solid currentColor/.test(css),
+      'the filled chip is blue #3b82f6 with white text, and the worktree part ends with a 1 px divider')
+    // Refresh reads the worktree list again: a removed worktree loses its mark.
+    t.worktrees = [MAIN, WT3]
+    await t.click('[data-act="graphRefresh"]'); await settle()
+    check(!d.querySelector('.g-row .g-wt') && d.querySelector('.g-row .g-badge.filled')?.textContent === 'feat-login', 'after Refresh a removed worktree has no mark')
+    t.w.close()
+  }
 }
 
 console.log(errors.length ? errors.join('\n') : 'editor smoke OK')
