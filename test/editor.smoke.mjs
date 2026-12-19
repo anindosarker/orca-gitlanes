@@ -573,6 +573,9 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   })
   await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true, repoName: 'demo' }))
   await tick()
+  // D27: the tab opens with the details pane closed; a click on the row opens it.
+  await t.click('.g-row[data-act="graphSelect"]')
+  await tick()
   check(t.d.querySelectorAll('.g-row').length === 1 && t.d.querySelector('.graph-inspector .gi-file') !== null, 'Full Commit Graph shows graph rows beside the commit inspector without replacing the graph')
   check(t.d.querySelector('.gi-diff table.diff') !== null, 'selecting a commit auto-loads its first changed file diff beside the graph')
 }
@@ -811,7 +814,14 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   const closeBtns = () => d.querySelectorAll('.graph-inspector [data-act="graphCloseDetails"]')
   const closed = () => !d.querySelector('.graph-inspector') && !d.querySelector('.g-row.sel') && d.querySelectorAll('.g-row').length === 2
   const esc = async (el = d.body) => { el.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await tick(); await tick() }
-  check(d.querySelector('.g-row.sel')?.dataset.hash === HASH && d.querySelector('.graph-inspector .subject')?.textContent === 'Fix price', 'a new Commit Graph tab shows the pane with the first commit selected')
+  // D27: a tab that opens has the pane closed and no commit selected; a click on a row opens it.
+  check(closed() && !d.querySelector('.graph-split .note') && !t.calls.some(([n]) => n === 'scm.commitInfo'), 'a graph tab that opens has no selected row and no details pane after its first load (D27)')
+  await t.click('.g-row[data-hash="' + HASH + '"]')
+  await tick()
+  check(d.querySelector('.g-row.sel')?.dataset.hash === HASH && d.querySelector('.graph-inspector .subject')?.textContent === 'Fix price', 'a click on a row of a tab that opened closed shows the pane with that commit (D27)')
+  await t.click('[data-act="graphRefresh"]')
+  await tick()
+  check(d.querySelector('.g-row.sel')?.dataset.hash === HASH && d.querySelector('.graph-inspector .subject')?.textContent === 'Fix price', 'with the pane open a Refresh keeps it open with that commit (D27)')
   const b = closeBtns()[0]
   check(closeBtns().length === 1 && b.textContent === '×' && b.title === 'Close details' && b.getAttribute('aria-label') === 'Close details', 'the pane of a selected commit has one close button × with the title and aria-label Close details')
   await t.click('[data-act="graphCloseDetails"]')
@@ -821,7 +831,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     /@media \(max-width: 820px\) \{[^@]*\.graph-split\.details-closed \{[^}]*grid-template-columns: 1fr;[^}]*grid-template-rows: 1fr;/.test(css), 'the closed state sets one column and one row, also at 820 px or less')
   await t.click('[data-act="graphRefresh"]')
   await tick()
-  check(closed(), 'with the pane closed a Refresh loads the graph again and keeps the pane closed')
+  check(closed(), 'after a close a Refresh loads the graph again and keeps the pane closed')
   await t.click('.g-row[data-hash="' + H2 + '"]')
   await tick()
   check(d.querySelector('.graph-inspector .subject')?.textContent === 'Add cart' && d.querySelector('.g-row.sel')?.dataset.hash === H2, 'with the pane closed a click on a row shows the pane with that commit')
@@ -853,6 +863,8 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
 
   const zh = graphTab('zh-CN')
   await zh.open(graphStub)
+  await tick()
+  await zh.click('.g-row[data-hash="' + HASH + '"]')
   await tick()
   check(zh.d.querySelector('[data-act="graphCloseDetails"]')?.title === '关闭详情', 'with the UI language Chinese the close button title is 关闭详情')
   zh.w.close()
@@ -1045,6 +1057,9 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(cb !== null, 'Commit Graph Refs popover lists branches for multi-select filtering')
   cb.checked = true; cb.dispatchEvent(new gr.w.Event('change', { bubbles: true })); await tick(); await tick()
   check(logInputs.some((i) => Array.isArray(i.refs) && i.refs.includes('topic')), 'checking a ref reloads scm.log with refs filter')
+  // D27: the tab opens with the details pane closed; a click on the row opens it.
+  await gr.click('.g-row[data-act="graphSelect"]')
+  await tick()
   check(gr.d.querySelector('[data-act="copyCommitMsg"]') !== null, 'Commit Graph inspector renders Copy Commit Message button')
   await gr.click('[data-act="copyCommitMsg"]')
   check(copiedTexts.at(-1) === fullGraphMsg, 'Commit Graph inspector Copy Commit Message copies full multi-line message')
