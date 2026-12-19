@@ -268,9 +268,6 @@
   .chip { border-radius: 9999px; padding: 1px 9px; }
   .seg { border-radius: var(--r-md); border-color: var(--orca-input); } .seg button { padding: 3px 12px; }
   .seg button.on { background: var(--orca-muted); }
-  /* D29: the active branch scope is filled in the blue of the current branch chip (D26), with white text. */
-  .seg.g-scope button.on { background: #3b82f6; color: #fff; }
-  @media (prefers-color-scheme: light) { .seg.g-scope button.on { background: #2563eb; } }
   .props { margin-top: 14px; }
   .tabs { padding: 0 20px; margin-top: 4px; }
   .tabs button { padding: 10px 14px; font-weight: 500; }
@@ -475,6 +472,47 @@
   .graph-repo-opt .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .graph-repo-opt .p { margin-left: auto; padding-left: 18px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; min-width: 0; font-family: var(--mono); font-size: 11.5px; }
   .graph-repo-list .more { padding: 5px 10px; color: var(--dim); }
+  /* D32: the top bar of the Commit Graph is one short row: the repo, the search (it takes the free width and shrinks first),
+     the branches menu, Refresh and Settings. */
+  .atlas-bar.g-bar { flex-wrap: nowrap; gap: 6px; padding: 6px 10px; }
+  .g-bar .g-repo { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; max-width: 40%; font-size: 12.5px; font-weight: 600; }
+  .g-bar .g-repo > svg { width: 14px; height: 14px; fill: currentColor; stroke: none; color: var(--dim); }
+  .g-bar .g-repo > .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .g-bar .g-repo .graph-repo-pick { margin-left: 0; font-weight: 600; min-width: 0; }
+  .atlas-bar.g-bar input.search { flex: 1 1 0; width: auto; min-width: 48px; height: 24px; }
+  .g-menu-wrap { position: relative; flex: none; display: inline-flex; }
+  .g-branch-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 6px 0 7px; border: 1px solid var(--orca-input, var(--line));
+                  border-radius: var(--r-md, 5px); font-size: 12px; white-space: nowrap; }
+  .g-branch-btn:hover, .g-branch-btn[aria-expanded="true"] { background: var(--hover); }
+  .g-branch-btn.on { border-color: var(--orca-primary, #3794ff); }
+  .g-branch-btn svg.g-ci { width: 14px; height: 14px; fill: currentColor; stroke: none; }
+  .g-branch-btn svg.chev { width: 12px; height: 12px; color: var(--dim); }
+  .g-ibtn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 24px; border-radius: var(--r-md, 5px); color: var(--orca-foreground); }
+  .g-ibtn:hover, .g-ibtn[aria-expanded="true"] { background: var(--hover); }
+  .g-ibtn svg, .g-group svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+  .g-ibtn:focus-visible, .g-branch-btn:focus-visible, .g-group:focus-visible, .g-mi:focus-visible { outline: 1px solid var(--orca-ring, #3794ff); outline-offset: -1px; }
+  /* The branches menu and the Settings menu: Orca's popover, under their button, at its right edge. */
+  .g-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 40; min-width: 220px; padding: 4px;
+            background: var(--orca-popover, var(--orca-background)); color: var(--orca-popover-foreground, var(--orca-foreground));
+            border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 12px; }
+  .g-mi { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 10px 4px 8px; border-radius: 4px; text-align: left; white-space: nowrap; }
+  .g-mi:hover, .g-mi:focus { background: var(--hover); outline: none; }
+  .g-mi .ck { width: 12px; flex: none; color: var(--orca-primary, #3794ff); }
+  .g-msec { padding: 6px 10px 2px 28px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; color: var(--dim); }
+  .g-msep { height: 1px; margin: 4px 6px; background: var(--line); }
+  .g-menu-wrap .ref-pop { left: auto; right: 0; }
+  /* The header row (D32) is shown in both layouts; its button groups the branches and tags with the message. */
+  .g-head .g-hrefs, .g-head .g-hgrouped { display: inline-flex; align-items: center; gap: 4px; }
+  .g-head .g-hgrouped { flex: 1; min-width: 0; overflow: hidden; }
+  .g-head .g-hrefs .g-hname, .g-head .g-hgrouped .g-hname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .g-head .g-hrefs .g-group { margin-left: auto; margin-right: 2px; }
+  .g-group { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; border-radius: 4px; color: var(--dim); }
+  .g-group:hover { background: var(--hover); color: var(--orca-foreground); }
+  .g-group[aria-pressed="true"] { background: color-mix(in srgb, var(--orca-primary, #3794ff) 24%, transparent); color: var(--orca-foreground); }
+  /* Split / Inline in the header of the file diff of the details pane (D32). */
+  .gi-diff .card-h .hash { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gi-diff .card-h .seg { flex: none; }
+  .gi-diff .card-h .seg button { padding: 1px 9px; font-size: 11.5px; }
 </style>
 </head>
 <body>
@@ -498,6 +536,8 @@ const freshAtlas = () => ({
   // What the list on screen was read for (D29): `{ query, refs, all }` of the load that gave it, or null.
   graphListScope: null,
   graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphPrompt: null,
+  // The open menu of the top bar (D32): 'branches', 'settings' or null.
+  graphMenu: null,
   // The hash of the row whose list of every label is open (its "+N" chip), or null.
   graphLabelsOpen: null,
   // The worktrees of the repo the tab shows (`scm.log` with `worktrees: true`), for the worktree marks of the chips (D26).
@@ -514,7 +554,7 @@ const freshAtlas = () => ({
 // The layout of branch and tag names in the Commit Graph and the width of its column: one value for the plugin (D12).
 const GRAPH_REF_DEFAULT = 220, GRAPH_REF_MIN = 80, GRAPH_REF_MAX = 600
 const clampRefWidth = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(GRAPH_REF_MAX, Math.max(GRAPH_REF_MIN, n)) : GRAPH_REF_DEFAULT }
-const state = Object.assign({ graphRefLayout: 'column', graphRefWidth: GRAPH_REF_DEFAULT, lang: 'en', stub: null, info: null, pr: null, prDiffs: null, files: [], mode: 'split', workEditFull: false, editFile: null, hadConflicts: false, diffContext: {}, changeCursor: -1, diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null, token: 0 }, freshPr(), freshAtlas())
+const state = Object.assign({ graphRefLayout: 'column', graphRefWidth: GRAPH_REF_DEFAULT, lang: 'en', langSetting: 'auto', stub: null, info: null, pr: null, prDiffs: null, files: [], mode: 'split', workEditFull: false, editFile: null, hadConflicts: false, diffContext: {}, changeCursor: -1, diffs: {}, hunks: {}, discardAsk: null, open: {}, error: null, token: 0 }, freshPr(), freshAtlas())
 
 let saveTimer = null
 let saveInFlight = null
@@ -528,7 +568,7 @@ const I18N_ZH = {
   'Earlier change': '上一处修改', 'Open Commit Diff': '打开提交 Diff', 'Copy SHA': '复制 SHA', 'SHA copied.': '已复制 SHA。',
   'Filter lines or author…': '按代码或作者筛选…', 'Blame here': '查看此处 Blame', 'Open Commit': '打开提交',
   'No commits found for this file.': '未找到该文件的提交历史。', 'Loading…': '加载中…', 'Loading diff…': '正在加载差异…',
-  'Commit Graph': '提交图谱', 'All branches': '全部分支', 'Current branch': '当前分支', 'Search results': '搜索结果', 'Refs': '分支筛选',
+  'Commit Graph': '提交图谱', 'All branches': '全部分支', 'Current branch': '当前分支', 'Search results': '搜索结果',
   'Clear filter': '清除筛选', 'Local Branches': '本地分支', 'Remote Branches': '远程分支', 'Tags': '标签',
   'Search commits (message, @author, file:, change:, #sha)…': '搜索提交（消息、@作者、file:、change:、#sha）…',
   'Refresh': '刷新', 'Load more commits': '加载更多提交', 'Loading commits…': '正在加载提交…', 'No Git repository in this folder.': '此文件夹中没有 Git 仓库。', 'Select a commit to inspect details and files.': '点击左侧任意提交查看详情与变更文件。',
@@ -558,7 +598,12 @@ const I18N_ZH = {
   'Copy Selection': '复制选中内容', 'Select All': '全选', 'Copy': '复制', 'Confirm': '确认', 'Cancel': '取消',
   'Branch name': '分支名', 'Tag name': '标签名', 'Close details': '关闭详情',
   'Show all branches and tags': '显示全部分支和标签', 'Branches and tags': '分支和标签', 'Worktree': '工作树',
-  'Column': '分栏', 'With message': '随消息', 'Branch and tag names': '分支和标签名称', 'Graph': '图谱', 'Branches / Tags': '分支 / 标签',
+  'Graph': '图谱', 'Branches / Tags': '分支 / 标签',
+  'Branches / Tags + Message': '分支 / 标签 + 消息', 'Group Branches / Tags with Message': '将分支 / 标签与消息合并显示',
+  'Ungroup Branches / Tags from Message': '将分支 / 标签与消息分开显示', 'Branches to show': '显示的分支',
+  'Choose branches and tags…': '选择分支和标签…', 'Settings': '设置', 'In their own column': '单独一栏',
+  'Grouped with the message': '与消息合并', 'Diff': '差异', 'Language': '语言', 'Auto (follow Orca)': '自动（跟随 Orca）',
+  'Search commits': '搜索提交',
   'Message': '消息', 'Drag to resize, double-click to reset': '拖动调整宽度，双击恢复',
   'Conversation': '讨论', 'Commits': '提交', 'Files changed': '文件变更', 'Open on GitHub': '在 GitHub 打开', 'Checkout': '检出分支',
   'Parents': '父提交', 'No commits match this query.': '没有匹配的提交。', 'Uncommitted': '未提交',
@@ -1757,10 +1802,21 @@ function onGraphResize() {
 const graphResizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver(onGraphResize) : null
 window.addEventListener('resize', onGraphResize)
 
-/** The header row of the Column layout; the right edge of "Branches / Tags" sets the width of the column. */
+/** The button of the header row (D32, codicon `combine`) that groups the branches and tags with the message, or ungroups them. */
+function graphGroupButtonHTML() {
+  const grouped = state.graphRefLayout !== 'column'
+  const label = tr(grouped ? 'Ungroup Branches / Tags from Message' : 'Group Branches / Tags with Message')
+  return `<button class="g-group" data-act="graphGroup" aria-pressed="${grouped}" title="${esc(label)}" aria-label="${esc(label)}">${CODICON.combine}</button>`
+}
+/** The header row of the list, in both layouts (D32). Column: Graph, Branches / Tags (its right edge sets the width of the
+ *  column, the group button at that edge) and Message. With message: Graph, then the button and Branches / Tags + Message. */
 function graphHeadHTML(graphW) {
-  return `<div class="g-head"><span class="g-hc g-hgraph" style="width:${graphW}px">${esc(tr('Graph'))}</span>` +
-    `<span class="g-hc g-hrefs" style="width:${graphFitNow.ref}px"><span class="g-hname">${esc(tr('Branches / Tags'))}</span>` +
+  const graph = `<div class="g-head"><span class="g-hc g-hgraph" style="width:${graphW}px">${esc(tr('Graph'))}</span>`
+  if (state.graphRefLayout !== 'column') {
+    return graph + `<span class="g-hc g-hgrouped">${graphGroupButtonHTML()}<span class="g-hname">${esc(tr('Branches / Tags + Message'))}</span></span></div>`
+  }
+  return graph +
+    `<span class="g-hc g-hrefs" style="width:${graphFitNow.ref}px"><span class="g-hname">${esc(tr('Branches / Tags'))}</span>${graphGroupButtonHTML()}` +
     `<span class="g-resize" role="separator" aria-orientation="vertical" aria-valuenow="${state.graphRefWidth}" aria-valuemin="${GRAPH_REF_MIN}" aria-valuemax="${GRAPH_REF_MAX}" title="${esc(tr('Drag to resize, double-click to reset'))}"></span></span>` +
     `<span class="g-hc g-hmsg">${esc(tr('Message'))}</span></div>`
 }
@@ -1824,9 +1880,87 @@ function closeGraphRefs(focusButton) {
   if (!state.graphRefPopOpen) return
   state.graphRefPopOpen = false
   document.getElementById('graphRefPop')?.remove()
-  const btn = document.querySelector('[data-act="graphRefToggle"]')
+  const btn = document.getElementById('graphBranchBtn')
   btn?.setAttribute('aria-expanded', 'false')
   if (focusButton) btn?.focus()
+}
+
+/* ---------- the top bar (D32): the branches menu and the Settings menu ---------- */
+// Codicons (@vscode/codicons 0.0.45), filled as VS Code draws them; `settings-gear` is drawn on a 24 px grid.
+const CODICON = {
+  filter: '<svg class="g-ci" data-icon="filter" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 14H6.5C6.224 14 6 13.776 6 13.5V9.329C6 8.928 5.844 8.552 5.561 8.268L1.561 4.268C1.205 3.911 1 3.418 1 2.914C1 1.858 1.858 1 2.914 1H13.086C14.142 1 15 1.858 15 2.914C15 3.417 14.796 3.911 14.439 4.267L10.439 8.267C10.156 8.551 10 8.927 10 9.328V13.499C10 13.775 9.776 13.999 9.5 13.999V14ZM7 13H9V9.329C9 8.661 9.26 8.033 9.732 7.561L13.732 3.561C13.902 3.391 14 3.155 14 2.915C14 2.411 13.59 2.001 13.086 2.001H2.914C2.41 2.001 2 2.411 2 2.915C2 3.155 2.098 3.391 2.268 3.562L6.268 7.562C6.741 8.034 7 8.662 7 9.33V13.001V13Z"/></svg>',
+  refresh: '<svg data-icon="refresh" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8C3 5.23858 5.23858 3 8 3C9.63527 3 11.0878 3.78495 12.0005 5H10C9.72386 5 9.5 5.22386 9.5 5.5C9.5 5.77614 9.72386 6 10 6H12.8904C12.8973 6.00014 12.9041 6.00014 12.911 6H13C13.2761 6 13.5 5.77614 13.5 5.5V2.5C13.5 2.22386 13.2761 2 13 2C12.7239 2 12.5 2.22386 12.5 2.5V4.03138C11.4009 2.78613 9.79253 2 8 2C4.68629 2 2 4.68629 2 8C2 11.3137 4.68629 14 8 14C11.1301 14 13.6999 11.6035 13.9756 8.54488C14.0003 8.26985 13.7975 8.0268 13.5225 8.00202C13.2474 7.97723 13.0044 8.1801 12.9796 8.45512C12.75 11.003 10.6079 13 8 13C5.23858 13 3 10.7614 3 8Z"/></svg>',
+  gear: '<svg data-icon="settings-gear" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9C10.3425 9 9.00002 10.3425 9.00002 12C9.00002 13.6575 10.3425 15 12 15C13.6575 15 15 13.6575 15 12C15 10.3425 13.6575 9 12 9ZM12 13.5C11.172 13.5 10.5 12.828 10.5 12C10.5 11.172 11.172 10.5 12 10.5C12.828 10.5 13.5 11.172 13.5 12C13.5 12.828 12.828 13.5 12 13.5ZM21.8475 14.5725L19.9185 12.942C19.8675 12.8985 19.8195 12.8505 19.776 12.7995C19.332 12.279 19.3965 11.5005 19.9185 11.058L21.8475 9.4275C22.0395 9.2655 22.113 9.0045 22.0365 8.766C21.579 7.3545 20.823 6.06 19.8285 4.962C19.7085 4.83 19.5405 4.758 19.368 4.758C19.2975 4.758 19.227 4.77 19.1595 4.794L16.779 5.6415C16.716 5.664 16.65 5.682 16.584 5.694C16.509 5.7075 16.434 5.715 16.3605 5.715C15.7725 5.715 15.2505 5.298 15.141 4.701L14.6865 2.223C14.6415 1.977 14.451 1.782 14.205 1.7295C13.485 1.5765 12.7485 1.5 12.0015 1.5C11.2545 1.5 10.5165 1.578 9.79652 1.7295C9.55052 1.782 9.36002 1.977 9.31502 2.223L8.86202 4.701C8.85002 4.767 8.83202 4.8315 8.80952 4.8945C8.62802 5.4 8.15102 5.715 7.64102 5.715C7.50302 5.715 7.36202 5.691 7.22402 5.643L4.84352 4.7955C4.77602 4.7715 4.70402 4.7595 4.63502 4.7595C4.46252 4.7595 4.29452 4.8315 4.17452 4.9635C3.17852 6.0615 2.42402 7.356 1.96502 8.7675C1.88702 9.006 1.96202 9.267 2.15402 9.429L4.08302 11.0595C4.13402 11.103 4.18202 11.151 4.22552 11.202C4.66952 11.7225 4.60502 12.501 4.08302 12.9435L2.15402 14.574C1.96202 14.736 1.88852 14.997 1.96502 15.2355C2.42252 16.647 3.17852 17.9415 4.17452 19.0395C4.29452 19.1715 4.46252 19.2435 4.63502 19.2435C4.70552 19.2435 4.77602 19.2315 4.84352 19.2075L7.22402 18.36C7.28702 18.3375 7.35302 18.3195 7.41902 18.3075C7.49402 18.294 7.56902 18.288 7.64252 18.288C8.23052 18.288 8.75252 18.705 8.86202 19.302L9.31502 21.78C9.36002 22.026 9.55052 22.221 9.79652 22.2735C10.5165 22.4265 11.2545 22.503 12.0015 22.503C12.7485 22.503 13.4865 22.425 14.205 22.2735C14.451 22.221 14.6415 22.026 14.6865 21.78L15.141 19.302C15.153 19.236 15.171 19.1715 15.1935 19.1085C15.375 18.603 15.852 18.288 16.362 18.288C16.5 18.288 16.641 18.312 16.779 18.36L19.158 19.2075C19.227 19.2315 19.2975 19.2435 19.3665 19.2435C19.539 19.2435 19.707 19.1715 19.827 19.0395C20.823 17.9415 21.5775 16.647 22.035 15.2355C22.113 14.997 22.038 14.736 21.846 14.574L21.8475 14.5725ZM19.092 17.589L17.2815 16.944C16.9845 16.839 16.6755 16.785 16.362 16.785C15.2085 16.785 14.1705 17.514 13.782 18.5985C13.731 18.738 13.6935 18.882 13.6665 19.029L13.3215 20.9055C12.8865 20.9685 12.444 21 12.0015 21C11.559 21 11.1165 20.9685 10.68 20.904L10.3365 19.0275C10.098 17.727 8.96552 16.7835 7.64252 16.7835C7.48052 16.7835 7.31552 16.7985 7.14902 16.8285C7.00352 16.8555 6.86102 16.893 6.72002 16.9425L4.90952 17.5875C4.35752 16.896 3.91652 16.1385 3.59102 15.321L5.05202 14.0865C5.61152 13.614 5.95202 12.951 6.01202 12.222C6.07202 11.493 5.84252 10.785 5.36702 10.227C5.27102 10.1145 5.16452 10.008 5.05202 9.912L3.59102 8.6775C3.91652 7.86 4.35752 7.101 4.90952 6.411L6.72002 7.056C7.01702 7.161 7.32602 7.215 7.64102 7.215C8.79452 7.215 9.83252 6.486 10.221 5.4015C10.272 5.2605 10.3095 5.1165 10.3365 4.971L10.68 3.0945C11.1165 3.0315 11.559 2.9985 12.0015 2.9985C12.444 2.9985 12.8865 3.03 13.3215 3.093L13.665 4.9695C13.9035 6.27 15.036 7.2135 16.359 7.2135C16.521 7.2135 16.686 7.1985 16.851 7.1685C16.9965 7.1415 17.1405 7.104 17.2815 7.0545L19.092 6.4095C19.644 7.0995 20.085 7.8585 20.4105 8.676L18.951 9.9105C18.3915 10.383 18.0495 11.046 17.991 11.775C17.931 12.504 18.1605 13.2135 18.636 13.77C18.7335 13.884 18.8385 13.989 18.9525 14.085L20.4135 15.3195C20.088 16.137 19.647 16.896 19.095 17.586L19.092 17.589Z"/></svg>',
+  combine: '<svg data-icon="combine" viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M4 1H2C1.449 1 1 1.449 1 2V4C1 4.551 1.449 5 2 5H4C4.551 5 5 4.551 5 4V2C5 1.449 4.551 1 4 1ZM2 4V2H4V4H2Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M4 6H2C1.449 6 1 6.449 1 7V9C1 9.551 1.449 10 2 10H4C4.551 10 5 9.551 5 9V7C5 6.449 4.551 6 4 6ZM2 9V7H4V9H2Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M13 5H15C15.551 5 16 5.449 16 6V11C16 11.551 15.551 12 15 12H13C12.449 12 12 11.551 12 11V6C12 5.449 12.449 5 13 5ZM13.001 11H15.001V9H13.001V11ZM13 6V8H15V6H13Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M4 11H2C1.449 11 1 11.449 1 12V14C1 14.551 1.449 15 2 15H4C4.551 15 5 14.551 5 14V12C5 11.449 4.551 11 4 11ZM2 14V12H4V14H2Z"/><path d="M8.647 6.64601C8.842 6.45101 9.159 6.45101 9.354 6.64601L9.355 6.64501L10.855 8.14501C11.05 8.34001 11.05 8.65701 10.855 8.85201L9.355 10.352C9.257 10.449 9.129 10.498 9.001 10.498C8.873 10.498 8.745 10.45 8.647 10.352C8.452 10.157 8.452 9.84001 8.647 9.64501L9.293 8.99901H6.5C6.224 8.99901 6 8.77501 6 8.49901C6 8.22301 6.224 7.99901 6.5 7.99901H9.293L8.647 7.35301C8.452 7.15801 8.452 6.84101 8.647 6.64601Z"/></svg>',
+  // The codicon `repo` (@vscode/codicons 0.0.46), as the panel's repo select draws it.
+  repo: '<svg data-icon="repo" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 12C12.776 12 13 11.776 13 11.5V3C13 1.895 12.105 1 11 1H5C3.895 1 3 1.895 3 3V13C3 14.105 3.895 15 5 15V15.5C5 15.702 5.122 15.885 5.309 15.962C5.495 16.039 5.711 15.997 5.854 15.854L6.5 15.208L7.146 15.854C7.242 15.95 7.37 16 7.5 16C7.564 16 7.63 15.987 7.691 15.962C7.878 15.885 8 15.702 8 15.5V15H12.5C12.776 15 13 14.776 13 14.5C13 14.224 12.776 14 12.5 14H8V13.5C8 13.224 7.776 13 7.5 13H5.5C5.224 13 5 13.224 5 13.5V14C4.448 14 4 13.552 4 13V12H12.5ZM4 3C4 2.448 4.448 2 5 2H11C11.552 2 12 2.448 12 3V11H4V3Z"/></svg>'
+}
+/** The label of the branches menu: the scope, or the count of the picked refs, which override it. */
+function graphBranchLabel() {
+  const n = state.graphSelectedRefs.length
+  if (n) return state.lang === 'zh' ? `${n} 个分支筛选` : `${n} ref${n === 1 ? '' : 's'}`
+  return tr(state.graphAll ? 'All branches' : 'Current branch')
+}
+/** One item of a menu: a check mark on the current choice. */
+function graphMenuItemHTML(on, label, attrs) {
+  return `<button class="g-mi${on ? ' on' : ''}" role="menuitemradio" aria-checked="${on}" ${attrs}><span class="ck">${on ? '✓' : ''}</span><span>${esc(label)}</span></button>`
+}
+/** The branches menu: All branches, Current branch, and Choose branches and tags…, which opens the Refs list (D30). */
+function graphBranchMenuHTML() {
+  if (state.graphMenu !== 'branches') return ''
+  const refCnt = state.graphSelectedRefs.length
+  return `<div class="g-menu" id="graphBranchMenu" role="menu" aria-label="${esc(tr('Branches to show'))}">` +
+    graphMenuItemHTML(!refCnt && state.graphAll, tr('All branches'), 'data-act="graphScope" data-all="1"') +
+    graphMenuItemHTML(!refCnt && !state.graphAll, tr('Current branch'), 'data-act="graphScope" data-all="0"') +
+    `<div class="g-msep" role="separator"></div>` +
+    graphMenuItemHTML(!!refCnt, tr('Choose branches and tags…'), 'data-act="graphRefToggle" aria-haspopup="true"') + `</div>`
+}
+/** The Settings menu: the same choices as the header row and the file diff, and the language of the plugin. */
+function graphSettingsMenuHTML() {
+  if (state.graphMenu !== 'settings') return ''
+  const column = state.graphRefLayout === 'column'
+  const lang = state.langSetting === 'en' || state.langSetting === 'zh-CN' ? state.langSetting : 'auto'
+  const sec = (title) => `<div class="g-msec" role="presentation">${esc(tr(title))}</div>`
+  return `<div class="g-menu" id="graphSettingsMenu" role="menu" aria-label="${esc(tr('Settings'))}">` +
+    sec('Branches / Tags') +
+    graphMenuItemHTML(column, tr('In their own column'), 'data-act="graphRefLayout" data-layout="column"') +
+    graphMenuItemHTML(!column, tr('Grouped with the message'), 'data-act="graphRefLayout" data-layout="message"') +
+    `<div class="g-msep" role="separator"></div>` + sec('Diff') +
+    graphMenuItemHTML(state.mode === 'split', tr('Split'), 'data-act="graphDiffMode" data-diff="split"') +
+    graphMenuItemHTML(state.mode === 'inline', tr('Inline'), 'data-act="graphDiffMode" data-diff="inline"') +
+    `<div class="g-msep" role="separator"></div>` + sec('Language') +
+    graphMenuItemHTML(lang === 'auto', tr('Auto (follow Orca)'), 'data-act="graphLang" data-lang="auto"') +
+    graphMenuItemHTML(lang === 'en', 'English', 'data-act="graphLang" data-lang="en"') +
+    graphMenuItemHTML(lang === 'zh-CN', '简体中文', 'data-act="graphLang" data-lang="zh-CN"') + `</div>`
+}
+/** Opens one menu of the top bar (or closes it when it is open); the focus goes to its current choice. */
+function toggleGraphMenu(which) {
+  const open = state.graphMenu === which ? null : which
+  state.graphRefPopOpen = false
+  state.graphMenu = open
+  render()
+  if (open) {
+    const menu = document.getElementById(open === 'branches' ? 'graphBranchMenu' : 'graphSettingsMenu')
+    const items = menu ? [...menu.querySelectorAll('.g-mi')] : []
+    ;(items.find((b) => b.classList.contains('on')) || items[0])?.focus()
+  }
+}
+/** Closes the open menu with no render, so a click that closes it still reaches the element under it. */
+function closeGraphMenu(focusButton) {
+  if (!state.graphMenu) return
+  const btn = document.getElementById(state.graphMenu === 'branches' ? 'graphBranchBtn' : 'graphSettingsBtn')
+  state.graphMenu = null
+  document.querySelectorAll('#graphBranchMenu, #graphSettingsMenu').forEach((m) => m.remove())
+  btn?.setAttribute('aria-expanded', 'false')
+  if (focusButton) btn?.focus()
+}
+/** Writes the plugin setting `uiLanguage`, the one Orca's Settings page shows; the tab and the panel follow its change. */
+function setGraphLang(v) {
+  if (v !== 'auto' && v !== 'en' && v !== 'zh-CN') return
+  state.langSetting = v
+  state.lang = resolveLang(v)
+  render()
+  if (orca.settings && typeof orca.settings.set === 'function') Promise.resolve(orca.settings.set('uiLanguage', v)).catch((err) => toast(errText(err), true))
 }
 
 /** The repos of the tab's workspace, when there is more than one to pick from. */
@@ -1869,27 +2003,28 @@ function graphPageHTML() {
   const refCnt = state.graphSelectedRefs.length
   // A name prompt is drawn in the pane, so it shows the pane while the pane is closed.
   const showDetails = !state.graphDetailsClosed || !!state.graphPrompt
-  // More than one repo: the repo name is a select; one repo: the plain name, as before.
-  const repoHTML = graphRepos().length ? ' · ' + graphRepoPickHTML() : repo ? ' · ' + esc(repo) : ''
+  // More than one repo: the repo name is a select; one repo: the plain name.
+  const repoHTML = graphRepos().length ? graphRepoPickHTML() : `<span class="nm">${esc(repo)}</span>`
   const column = state.graphRefLayout === 'column'
   const graphW = graphCellWidth()
   const fit = graphFitNow = graphFit()
   const listCls = (fit.noSha ? ' g-no-sha' : '') + (fit.noAuthor ? ' g-no-author' : '')
   const listAttr = fit.msg == null ? '' : ` data-msg-room="${fit.msg}"` + (column ? '' : ` style="--g-msg-min:${Math.min(MSG_MIN, fit.msg)}px"`)
-  let h = `<div class="graph-shell">${graphRepoListHTML()}${graphLabelsListHTML()}<div class="atlas-bar">` +
-    `<span class="path-title">${esc(tr('Commit Graph'))}${repoHTML}</span>` +
-    `<input class="search" id="graphQuery" style="width:260px" value="${esc(state.graphQuery)}" placeholder="${esc(tr('Search commits (message, @author, file:, change:, #sha)…'))}" />` +
-    `<span class="seg g-scope"><button data-act="graphScope" data-all="1" class="${!refCnt && state.graphAll ? 'on' : ''}" aria-pressed="${!refCnt && state.graphAll}">${esc(tr('All branches'))}</button>` +
-    `<button data-act="graphScope" data-all="0" class="${!refCnt && !state.graphAll ? 'on' : ''}" aria-pressed="${!refCnt && !state.graphAll}">${esc(tr('Current branch'))}</button></span>` +
-    `<span class="ref-pop-wrap"><button class="btn${refCnt ? ' primary' : ''}" data-act="graphRefToggle" aria-haspopup="true" aria-expanded="${state.graphRefPopOpen}">${esc(tr('Refs'))}${refCnt ? ` (${refCnt})` : ''}</button>${graphRefsPopoverHTML()}</span>` +
-    `<span class="seg" title="${esc(tr('Branch and tag names'))}"><button data-act="graphRefLayout" data-layout="column" class="${column ? 'on' : ''}">${esc(tr('Column'))}</button>` +
-    `<button data-act="graphRefLayout" data-layout="message" class="${column ? '' : 'on'}">${esc(tr('With message'))}</button></span>` +
-    `<button class="btn" data-act="graphRefresh">${esc(tr('Refresh'))}</button>` +
-    `<span class="grow"></span>` +
-    `<span class="seg"><button data-mode="split" class="${state.mode === 'split' ? 'on' : ''}">${esc(tr('Split'))}</button>` +
-    `<button data-mode="inline" class="${state.mode === 'inline' ? 'on' : ''}">${esc(tr('Inline'))}</button></span>` +
+  // The top bar (D32): the repo, the search, the branches menu, Refresh and Settings; each icon has a hover title.
+  const branchLabel = graphBranchLabel()
+  const branchTip = tr('Branches to show') + ': ' + branchLabel
+  const icon = (act, id, label, svg, menu) => `<button class="g-ibtn" ${id ? `id="${id}" ` : ''}data-act="${act}" title="${esc(label)}" aria-label="${esc(label)}"` +
+    (menu ? ` aria-haspopup="menu" aria-expanded="${state.graphMenu === menu}"` : '') + `>${svg}</button>`
+  let h = `<div class="graph-shell">${graphRepoListHTML()}${graphLabelsListHTML()}<div class="atlas-bar g-bar">` +
+    `<span class="g-repo">${CODICON.repo}${repoHTML}</span>` +
+    `<input class="search" id="graphQuery" value="${esc(state.graphQuery)}" placeholder="${esc(tr('Search commits (message, @author, file:, change:, #sha)…'))}" aria-label="${esc(tr('Search commits'))}" />` +
+    `<span class="g-menu-wrap ref-pop-wrap"><button class="g-branch-btn${refCnt ? ' on' : ''}" id="graphBranchBtn" data-act="graphBranchMenu" aria-haspopup="menu" ` +
+    `aria-expanded="${state.graphMenu === 'branches' || state.graphRefPopOpen}" title="${esc(branchTip)}" aria-label="${esc(branchTip)}">${CODICON.filter}<span class="g-branch-label">${esc(branchLabel)}</span>${chevron}</button>` +
+    `${graphBranchMenuHTML()}${graphRefsPopoverHTML()}</span>` +
+    icon('graphRefresh', '', tr('Refresh'), CODICON.refresh) +
+    `<span class="g-menu-wrap">${icon('graphSettingsMenu', 'graphSettingsBtn', tr('Settings'), CODICON.gear, 'settings')}${graphSettingsMenuHTML()}</span>` +
     `</div><div class="graph-split${showDetails ? '' : ' details-closed'}"><div class="graph-list${listCls}"${listAttr}>` +
-    (state.graphCommits.length ? graphCountHTML() : '') + (column && state.graphCommits.length ? graphHeadHTML(graphW) : '') + `<div class="graph-pane">`
+    (state.graphCommits.length ? graphCountHTML() : '') + graphHeadHTML(graphW) + `<div class="graph-pane">`
 
   if (state.graphLoading && !state.graphCommits.length) {
     h += `<div class="note">${esc(tr('Loading…'))}</div>`
@@ -1961,7 +2096,10 @@ function graphPageHTML() {
     }
     h += '</div>'
     if (state.graphFilePath) {
-      h += `<div class="gi-diff"><div class="card-h"><span class="hash">${esc(state.graphFilePath)}</span></div>`
+      // Split / Inline sit in the header of the file diff, where they act (D32).
+      h += `<div class="gi-diff"><div class="card-h"><span class="hash">${esc(state.graphFilePath)}</span>` +
+        `<span class="seg"><button data-mode="split" class="${state.mode === 'split' ? 'on' : ''}" aria-pressed="${state.mode === 'split'}">${esc(tr('Split'))}</button>` +
+        `<button data-mode="inline" class="${state.mode === 'inline' ? 'on' : ''}" aria-pressed="${state.mode === 'inline'}">${esc(tr('Inline'))}</button></span></div>`
       const d = state.graphFileDiff
       if (!d || d === 'loading') h += `<div class="note">${esc(tr('Loading…'))}</div>`
       else if (d.error) h += `<div class="note err">${esc(d.error)}</div>`
@@ -2279,7 +2417,7 @@ function switchGraphRepo(id, reload) {
   state.graphRepoId = id
   graphFromTop()
   Object.assign(state, {
-    graphCommits: [], graphLanes: [], graphHasMore: false, graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphPrompt: null,
+    graphCommits: [], graphLanes: [], graphHasMore: false, graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphMenu: null, graphPrompt: null,
     graphSelected: null, graphInfo: null, graphFiles: [], graphFilePath: null, graphFileDiff: null, error: null
   })
   loadGraphData(++state.token)
@@ -2480,11 +2618,26 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeGraphRepo(true) }
   else if (e.key === 'Tab') closeGraphRepo(false)
 }, true)
+// Keyboard of the menus of the top bar (D32): arrows, Home and End move between the items; Tab leaves the menu.
+document.addEventListener('keydown', (e) => {
+  if (!state.graphMenu || !state.stub || state.stub.kind !== 'graph') return
+  const menu = document.getElementById(state.graphMenu === 'branches' ? 'graphBranchMenu' : 'graphSettingsMenu')
+  if (!menu) return
+  const items = [...menu.querySelectorAll('.g-mi')]
+  const i = items.indexOf(document.activeElement)
+  const go = (n) => { e.preventDefault(); e.stopPropagation(); items[(n + items.length) % items.length]?.focus() }
+  if (e.key === 'ArrowDown') go(i + 1)
+  else if (e.key === 'ArrowUp') go(i < 0 ? items.length - 1 : i - 1)
+  else if (e.key === 'Home') go(0)
+  else if (e.key === 'End') go(items.length - 1)
+  else if (e.key === 'Tab') closeGraphMenu(false)
+}, true)
 // A click outside the open list closes it.
 document.addEventListener('mousedown', (e) => {
   if (state.graphRepoOpen && !(e.target.closest && e.target.closest('#graphRepoList, #graphRepoPick'))) closeGraphRepo(false)
   if (state.graphLabelsOpen && !(e.target.closest && e.target.closest('#graphLabelsList, .g-more'))) closeGraphLabels()
-  if (state.graphRefPopOpen && !(e.target.closest && e.target.closest('#graphRefPop, [data-act="graphRefToggle"]'))) closeGraphRefs(false)
+  if (state.graphRefPopOpen && !(e.target.closest && e.target.closest('#graphRefPop, #graphBranchBtn'))) closeGraphRefs(false)
+  if (state.graphMenu && !(e.target.closest && e.target.closest('#graphBranchMenu, #graphSettingsMenu, #graphBranchBtn, #graphSettingsBtn'))) closeGraphMenu(false)
 }, true)
 if (orca.plugin && typeof orca.plugin.on === 'function') {
   orca.plugin.on('scm.activeRepoChanged', (p) => {
@@ -2651,7 +2804,7 @@ function closeGraphDetails() {
 /** Escape closes the pane only when nothing else takes the key and the focus is not in a text field. */
 function escapeClosesGraphDetails(e) {
   if (!state.stub || state.stub.kind !== 'graph' || state.graphDetailsClosed) return false
-  if (state.graphPrompt || state.graphRepoOpen || state.graphRefPopOpen || state.discardAsk) return false
+  if (state.graphPrompt || state.graphRepoOpen || state.graphRefPopOpen || state.graphMenu || state.discardAsk) return false
   if (document.querySelector('#tip.on.interactive')) return false
   const t = e.target
   return !(t && t.closest && t.closest('input,textarea,select,[contenteditable]'))
@@ -2903,6 +3056,8 @@ document.addEventListener('keydown', (e) => {
   const busy = !!document.getElementById('cmenu') || !!state.discardAsk || labels || !escapeClosesGraphDetails(e)
   closeMenu()
   closeGraphLabels()
+  // A menu of the top bar closes on Escape and gives the focus back to its button.
+  if (state.graphMenu) closeGraphMenu(true)
   // The Refs list closes on Escape; the commit details pane stays (escapeClosesGraphDetails is false while it is open).
   if (state.graphRefPopOpen) closeGraphRefs(!!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#graphRefPop')))
   if (state.discardAsk) { state.discardAsk = null; render() }
@@ -3072,7 +3227,15 @@ document.addEventListener('click', async (e) => {
       return
     }
     if (a === 'graphRepoPick') { pickGraphRepo(act_.dataset.id); return }
+    if (a === 'graphBranchMenu') {
+      // A click on the button while the Refs list is open closes the list.
+      if (state.graphRefPopOpen) { closeGraphRefs(true); return }
+      toggleGraphMenu('branches')
+      return
+    }
+    if (a === 'graphSettingsMenu') { toggleGraphMenu('settings'); return }
     if (a === 'graphRefToggle') {
+      state.graphMenu = null
       state.graphRefPopOpen = !state.graphRefPopOpen
       render()
       if (state.graphRefPopOpen) loadGraphRefs(state.token)
@@ -3248,11 +3411,19 @@ document.addEventListener('click', async (e) => {
       }
       return
     }
-    if (a === 'graphScope') { state.graphAll = act_.dataset.all === '1'; state.graphSelectedRefs = []; state.graphRefPopOpen = false; graphFromTop(); loadGraphData(state.token); return }
+    if (a === 'graphScope') { state.graphAll = act_.dataset.all === '1'; state.graphSelectedRefs = []; state.graphRefPopOpen = false; state.graphMenu = null; graphFromTop(); loadGraphData(state.token); return }
     if (a === 'graphRefresh') { graphFromTop(); loadGraphData(state.token); return }
     if (a === 'graphMore') { loadMoreGraph(); return }
     // The chip "+N" opens the list of every label of its row; it does not select the commit.
-    if (a === 'graphRefLayout') { setGraphRefLayout(act_.dataset.layout); return }
+    if (a === 'graphRefLayout') { state.graphMenu = null; setGraphRefLayout(act_.dataset.layout); render(); return }
+    if (a === 'graphGroup') { setGraphRefLayout(state.graphRefLayout === 'column' ? 'message' : 'column'); return }
+    if (a === 'graphDiffMode') {
+      state.graphMenu = null
+      if (act_.dataset.diff === 'split' || act_.dataset.diff === 'inline') { state.mode = act_.dataset.diff; orca.storage.set('diffMode', state.mode).catch(() => {}) }
+      render()
+      return
+    }
+    if (a === 'graphLang') { state.graphMenu = null; setGraphLang(act_.dataset.lang); return }
     if (a === 'graphLabelsMore') { state.graphLabelsOpen = state.graphLabelsOpen === act_.dataset.hash ? null : act_.dataset.hash; render(); return }
     if (a === 'graphSelect') { state.graphDetailsClosed = false; selectGraphCommit(act_.dataset.hash, state.token); return }
     if (a === 'graphCloseDetails') { closeGraphDetails(); return }
@@ -3623,8 +3794,8 @@ function parseStub(text) {
 Promise.resolve(orca.storage.get('diffMode')).then((m) => { if (m === 'split' || m === 'inline') { state.mode = m; render() } }).catch(() => {})
 readGraphRefPrefs()
 if (orca.settings && orca.settings.get) {
-  Promise.resolve(orca.settings.get('uiLanguage')).then((v) => { state.lang = resolveLang(v); render() }).catch(() => {})
-  if (orca.settings.onDidChange) orca.settings.onDidChange((ev) => { if (ev && ev.key === 'uiLanguage') { state.lang = resolveLang(ev.value); render() } })
+  Promise.resolve(orca.settings.get('uiLanguage')).then((v) => { state.langSetting = typeof v === 'string' ? v : 'auto'; state.lang = resolveLang(v); render() }).catch(() => {})
+  if (orca.settings.onDidChange) orca.settings.onDidChange((ev) => { if (ev && ev.key === 'uiLanguage') { state.langSetting = typeof ev.value === 'string' ? ev.value : 'auto'; state.lang = resolveLang(ev.value); render() } })
 }
 // Replays the current document, then again whenever the stub is rewritten (another file of the same commit).
 orca.document.onDidChange((doc) => {
@@ -3746,7 +3917,8 @@ orca.document.onDidChange((doc) => {
   }
   const show = (el) => {
     const text = el.dataset.tip
-    if (!text || !document.contains(el)) return
+    // A button whose menu is open shows no tooltip over its menu (D32).
+    if (!text || !document.contains(el) || el.getAttribute('aria-expanded') === 'true') return
     interactive = el.dataset.tipInteractive === '1'
     fullText = text
     tip.classList.toggle('interactive', interactive)

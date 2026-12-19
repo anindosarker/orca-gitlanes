@@ -20,6 +20,7 @@ function mount({ stubText, path = null, files = [], diffs = {}, extra = {}, lang
   const calls = []
   // orca.storage: `store` holds the stored values; a write tells every onDidChange listener, as Orca does.
   const storeFns = []
+  const settingFns = []
   const vc = new VirtualConsole()
   vc.on('jsdomError', (e) => errors.push(String(e.detail || e.message)))
   let onDoc
@@ -35,7 +36,12 @@ function mount({ stubText, path = null, files = [], diffs = {}, extra = {}, lang
           set: async (k, v) => { calls.push(['storage.set', k, v]); store[k] = v; setTimeout(() => storeFns.forEach((f) => f({ key: k })), 0) },
           onDidChange: (fn) => { storeFns.push(fn); return { dispose() {} } }
         },
-        settings: lang ? { get: async (k) => (k === 'uiLanguage' ? lang : null) } : undefined,
+        // orca.settings: a write tells every onDidChange listener, as Orca's Settings page does.
+        settings: lang ? {
+          get: async (k) => (k === 'uiLanguage' ? lang : null),
+          set: async (k, v) => { calls.push(['settings.set', k, v]); if (k === 'uiLanguage') lang = v; setTimeout(() => settingFns.forEach((f) => f({ key: k, value: v })), 0) },
+          onDidChange: (fn) => { settingFns.push(fn); return { dispose() {} } }
+        } : undefined,
         plugin: {
           request: async (name, input) => {
             if (input && JSON.stringify(input, (k, v) => (v === undefined ? '__undefined__' : v)).includes('__undefined__')) errors.push('FAILED: request ' + name + ' carries undefined, which Orca rejects')
@@ -56,7 +62,18 @@ function mount({ stubText, path = null, files = [], diffs = {}, extra = {}, lang
     /** Another tab (or the worker) writes a stored value. */
     stored: async (k, v) => { store[k] = v; storeFns.forEach((f) => f({ key: k })); await tick(); await tick() },
     open: async (text) => { onDoc({ version: 1, readOnly: true, content: { kind: 'text', text } }); await tick(); await tick(); await tick() },
-    click: async (sel, n = 0) => { const el = w.document.querySelectorAll(sel)[n]; if (!el) { errors.push('missing: ' + sel); return } el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await tick(); await tick() }
+    click: async (sel, n = 0) => { const el = w.document.querySelectorAll(sel)[n]; if (!el) { errors.push('missing: ' + sel); return } el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await tick(); await tick() },
+    /** Picks an item of a menu of the Commit Graph top bar (D32): opens the menu that holds it first, as a person does.
+     *  The layout, the diff and the language are in the Settings menu; the scope and the Refs list in the branches menu. */
+    menu: async (sel) => {
+      const settings = /graphRefLayout|graphDiffMode|graphLang/.test(sel)
+      const btn = w.document.getElementById(settings ? 'graphSettingsBtn' : 'graphBranchBtn')
+      if (!btn) { errors.push('missing menu button for: ' + sel); return }
+      if (!w.document.getElementById(settings ? 'graphSettingsMenu' : 'graphBranchMenu')) { btn.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await tick(); await tick() }
+      const el = w.document.querySelector(sel)
+      if (!el) { errors.push('missing in the menu: ' + sel); return }
+      el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await tick(); await tick()
+    }
   }
 }
 
@@ -663,13 +680,13 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   // A load that shows another list starts at the top with 120 commits; Load more commits after it keeps the place again.
   const toTop = [
     ['Refresh', (x) => x.click('[data-act="graphRefresh"]')],
-    ['Current branch', (x) => x.click('[data-act="graphScope"][data-all="0"]')],
+    ['Current branch', (x) => x.menu('[data-act="graphScope"][data-all="0"]')],
     ['Enter in the search field', async (x) => {
       const q = x.d.getElementById('graphQuery'); q.value = 'Commit'; q.dispatchEvent(new x.w.Event('input', { bubbles: true }))
       q.dispatchEvent(new x.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
     }],
     ['a change of the refs filter', async (x) => {
-      await x.click('[data-act="graphRefToggle"]'); await x.settle()
+      await x.menu('[data-act="graphRefToggle"]'); await x.settle()
       const box = x.d.querySelector('[data-graph-ref="dev"]'); if (!box) { errors.push('missing refs checkbox'); return }
       box.checked = true; box.dispatchEvent(new x.w.Event('change', { bubbles: true }))
     }],
@@ -1096,7 +1113,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     }
   })
   await gr.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true, repoName: 'demo' }))
-  await gr.click('[data-act="graphRefToggle"]')
+  await gr.menu('[data-act="graphRefToggle"]')
   const cb = gr.d.querySelector('input[data-graph-ref="topic"]')
   check(cb !== null, 'Commit Graph Refs popover lists branches for multi-select filtering')
   cb.checked = true; cb.dispatchEvent(new gr.w.Event('change', { bubbles: true })); await tick(); await tick()
@@ -1239,7 +1256,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   const t = repoTab({ stubText: graphStub('w1::orca-plugin', 'orca-plugin'), active: 'orca-plugin' })
   await t.open()
   check(t.calls.some(([n, i]) => n === 'scm.activeRepo' && i.workspaceId === 'w1::orca-plugin'), 'the graph tab asks the worker for the active repo of its workspace')
-  check(t.d.querySelector('.path-title')?.textContent === 'Commit Graph · orca-plugin' && t.pick()?.closest('.path-title'), 'the header reads Commit Graph · <select>, the select in place of the repo name: ' + t.d.querySelector('.path-title')?.textContent)
+  check(t.d.querySelector('.g-repo')?.textContent === 'orca-plugin' && t.pick()?.closest('.g-repo') && t.d.querySelector('.g-bar')?.firstElementChild === t.d.querySelector('.g-repo'), 'the top bar starts with the repo select, in place of the repo name (D32): ' + t.d.querySelector('.g-repo')?.textContent)
   check(t.pick()?.tagName === 'BUTTON' && t.pick().getAttribute('aria-haspopup') === 'listbox' && t.pick().getAttribute('aria-expanded') === 'false', 'the header select is a listbox button')
   check(t.after(0, 'scm.log')[0]?.[1].workspaceId === 'w1::orca-plugin', 'the graph is read for orca-plugin')
   check(/\.graph-repo-pick \{[^}]*font: inherit[^}]*color: var\(--orca-foreground\)/.test(t.d.querySelector('style').textContent) && /\.graph-repo-list \{[^}]*var\(--orca-popover/.test(t.d.querySelector('style').textContent), 'the select takes the header font and Orca theme colors')
@@ -1291,20 +1308,20 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   const wsStub = (all) => JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all })
   const g = repoTab({ stubText: wsStub(true), active: 'orca-plugin', label: 'workspace graph tab' })
   await g.open()
-  check(g.pick()?.textContent === 'orca-plugin' && g.d.querySelector('.path-title')?.textContent === 'Commit Graph · orca-plugin', 'a workspace graph tab shows the active repo in its header: ' + g.d.querySelector('.path-title')?.textContent)
+  check(g.pick()?.textContent === 'orca-plugin' && g.d.querySelector('.g-repo')?.textContent === 'orca-plugin', 'a workspace graph tab shows the active repo in its header: ' + g.d.querySelector('.g-repo')?.textContent)
   check(g.after(0, 'scm.log').at(-1)?.[1].workspaceId === 'w1::orca-plugin' && g.d.querySelector('.g-row')?.textContent.includes('In w1::orca-plugin'), 'a workspace graph tab shows the graph of the active repo')
   n = g.calls.length
   g.worker.active = 'tmp/orca'
   await g.post('scm.activeRepoChanged', { workspaceId: 'w1', active: 'tmp/orca', id: 'w1::tmp/orca' })
   check(g.pick()?.textContent === 'orca' && g.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca' && g.d.querySelector('.g-row')?.textContent.includes('In w1::tmp/orca'), 'after a change of the active repo the workspace graph tab shows the new repo')
-  check(g.after(0, 'scm.log').every(([, i]) => i.all === true) && g.d.querySelector('[data-act="graphScope"][data-all="1"]')?.classList.contains('on'), 'the tab shows all branches as its stub asks')
+  check(g.after(0, 'scm.log').every(([, i]) => i.all === true) && g.d.querySelector('.g-branch-label')?.textContent === 'All branches', 'the tab shows all branches as its stub asks')
   n = g.calls.length
   await g.open(wsStub(false))
-  check(g.after(n, 'scm.log').at(-1)?.[1].all === false && g.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca' && g.d.querySelector('[data-act="graphScope"][data-all="0"]')?.classList.contains('on'), 'the tab asked for the current branch shows the current branch, of the active repo: ' + JSON.stringify(g.after(n, 'scm.log').at(-1)?.[1]))
+  check(g.after(n, 'scm.log').at(-1)?.[1].all === false && g.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca' && g.d.querySelector('.g-branch-label')?.textContent === 'Current branch', 'the tab asked for the current branch shows the current branch, of the active repo: ' + JSON.stringify(g.after(n, 'scm.log').at(-1)?.[1]))
   g.w.close()
   const g1 = repoTab({ stubText: wsStub(true), repos: [REPOS[0]], label: 'one repo workspace tab' })
   await g1.open()
-  check(!g1.pick() && g1.d.querySelector('.path-title')?.textContent === 'Commit Graph · demo', 'a workspace graph tab with one repo names that repo with no select: ' + g1.d.querySelector('.path-title')?.textContent)
+  check(!g1.pick() && g1.d.querySelector('.g-repo')?.textContent === 'demo', 'a workspace graph tab with one repo names that repo with no select: ' + g1.d.querySelector('.g-repo')?.textContent)
   g1.w.close()
   // A stub written before, with a nested id: the tab still shows its graph.
   const old = repoTab({ stubText: graphStub('w1::tmp/orca', 'orca'), active: 'tmp/orca', label: 'nested graph stub tab' })
@@ -1315,7 +1332,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   // One repo: the plain name, no select.
   const one = repoTab({ stubText: graphStub('w1', 'demo'), repos: [REPOS[0]], label: 'one repo tab' })
   await one.open()
-  check(!one.pick() && one.d.querySelector('.path-title')?.textContent === 'Commit Graph · demo', 'with one repo the header shows the plain repo name and no select')
+  check(!one.pick() && one.d.querySelector('.g-repo')?.textContent === 'demo', 'with one repo the header shows the plain repo name and no select')
   one.w.close()
 
   // Chinese.
@@ -1356,7 +1373,8 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     }
   })
   const stubOf = (all) => JSON.stringify(all === undefined ? { v: 1, workspaceId: 'w1', kind: 'graph' } : { v: 1, workspaceId: 'w1', kind: 'graph', all })
-  const scopeOn = (t) => t.d.querySelector('[data-act="graphScope"].on')?.dataset.all
+  // The label of the branches menu (D32) names the scope.
+  const scopeOn = (t) => ({ 'All branches': '1', 'Current branch': '0' })[t.d.querySelector('.g-branch-label')?.textContent]
   const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
 
   // The panel button opened the tab in Current branch; the command writes a stub with no mode.
@@ -1371,7 +1389,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   // The user clicked Current branch in a tab on All branches: the command leaves the tab as it is.
   t = modeTab()
   await t.open(stubOf(true)); await settle()
-  await t.click('[data-act="graphScope"][data-all="0"]'); await settle()
+  await t.menu('[data-act="graphScope"][data-all="0"]'); await settle()
   await t.click('.g-row[data-hash="' + H2 + '"]'); await settle()
   const pane = t.d.querySelector('.graph-pane')
   pane.scrollTop = 28
@@ -1425,7 +1443,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   d.dispatchEvent(new t.w.Event('visibilitychange'))
   await settle()
   check(t.calls.some(([c, i]) => c === 'scm.log' && i.workspaceId === 'w1') && d.querySelectorAll('.g-row').length === 1 && !d.querySelector('.note') , 'when the tab comes back into view with a repo it reads the graph of that repo and shows its rows')
-  check(d.querySelector('.path-title')?.textContent === 'Commit Graph · demo', 'with one repo the header is as before: ' + d.querySelector('.path-title')?.textContent)
+  check(d.querySelector('.g-repo')?.textContent === 'demo', 'with one repo the top bar shows the repo name: ' + d.querySelector('.g-repo')?.textContent)
   t.w.close()
 
   t = plainTab('zh-CN')
@@ -1437,7 +1455,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   t = plainTab()
   t.worker.repos = ONE
   await t.open(stubText); await settle()
-  check(t.d.querySelector('.path-title')?.textContent === 'Commit Graph · demo' && t.d.querySelectorAll('.g-row').length === 1, 'with one repo the tab reads Commit Graph · demo and shows its graph')
+  check(t.d.querySelector('.g-repo')?.textContent === 'demo' && t.d.querySelectorAll('.g-row').length === 1, 'with one repo the tab names demo and shows its graph')
   t.w.close()
 }
 
@@ -1564,7 +1582,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   const refCell = (h) => row(h).querySelector('.g-cell-refs')
   const chipsOf = (h) => [...row(h).querySelectorAll('.g-badge:not(.g-more)')]
   const moreOf = (h) => row(h).querySelector('.g-more')
-  check(d.querySelector('[data-act="graphRefLayout"][data-layout="column"]')?.classList.contains('on') &&
+  check(d.querySelector('.g-head .g-group')?.getAttribute('aria-pressed') === 'false' &&
     [...d.querySelectorAll('.g-head .g-hc')].map((c) => c.textContent).join('|') === 'Graph|Branches / Tags|Message',
     'a new tab shows the Column layout with a header row Graph, Branches / Tags, Message: ' + d.querySelector('.g-head')?.textContent)
   check([HASH, H2, H3].every((h) => cells(h).join() === 'g-cell-graph,g-cell-refs,g-sub'), 'each row has the cells graph, labels, message in this order: ' + cells(HASH).join())
@@ -1595,29 +1613,27 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(chipsOf(HASH).length > 1 && (!moreOf(HASH) || Number(moreOf(HASH).textContent.slice(1)) < 3), 'with a column of 600 px the same row shows more chips and a smaller N: ' + refCell(HASH).textContent)
   t.w.close()
 
-  // Task 10: the switch.
+  // Task 10: the switch, since D32 in the Settings menu and in the header row (task 17 has its own steps).
   t = colTab()
   await t.open(stubText); await settle()
   d = t.d
-  const sw = d.querySelector('.ref-pop-wrap')?.nextElementSibling
-  check(sw && [...sw.querySelectorAll('button')].map((b) => b.textContent).join('|') === 'Column|With message' && sw.title === 'Branch and tag names' &&
-    sw.querySelector('[data-layout="column"]').classList.contains('on'), 'the toolbar has a switch Column | With message after Refs, with Column on in a new tab')
+  check(d.querySelector('.g-hrefs .g-group')?.getAttribute('aria-pressed') === 'false', 'a new tab shows the Column layout: the group button of the header row is off')
   await t.click('.g-row[data-hash="' + H3 + '"]'); await settle()
   const pane = () => d.querySelector('.graph-pane')
   pane().scrollTop = 56
   let n = logs(t)
-  await t.click('[data-act="graphRefLayout"][data-layout="message"]'); await settle()
+  await t.menu('[data-act="graphRefLayout"][data-layout="message"]'); await settle()
   const r0 = row(HASH)
-  check(!d.querySelector('.g-head') && !d.querySelector('.g-cell-refs') && r0.querySelector('.g-badges') && r0.querySelector('.g-badges').compareDocumentPosition(r0.querySelector('.g-sub')) & t.w.Node.DOCUMENT_POSITION_FOLLOWING,
-    'a click on With message shows the labels before the message, with no header row and no labels cell')
+  check(d.querySelector('.g-head .g-hgrouped') && !d.querySelector('.g-hrefs') && !d.querySelector('.g-cell-refs') && r0.querySelector('.g-badges') && r0.querySelector('.g-badges').compareDocumentPosition(r0.querySelector('.g-sub')) & t.w.Node.DOCUMENT_POSITION_FOLLOWING,
+    'a click on With message shows the labels before the message, with the grouped header row and no labels cell')
   const msgChips = [...r0.querySelectorAll('.g-badges .g-badge:not(.g-more)')]
   check(msgChips.length && msgChips.every((c) => c.classList.contains('head') ? !c.classList.contains('lc') : c.classList.contains('lc') && /--lc:\s*#/i.test(c.getAttribute('style'))),
     'in the With message layout a chip also takes its lane color from --lc, so a light theme makes its text darker: ' + msgChips.map((c) => c.className).join())
   check(sets(t, 'graphRefLayout').map(([, , v]) => v).join() === 'message', 'a click on With message calls orca.storage.set(graphRefLayout, message)')
   check(logs(t) === n && pane().scrollTop === 56 && d.querySelector('.g-row.sel')?.dataset.hash === H3 && d.querySelector('.graph-inspector .subject')?.textContent === 'Init',
     'a switch of the layout loads nothing, keeps the commit at the top of the view in place and keeps the selected commit: ' + pane().scrollTop)
-  await t.click('[data-act="graphRefLayout"][data-layout="column"]'); await settle()
-  check(d.querySelector('.g-head') && pane().scrollTop === 56 && d.querySelector('.g-row.sel')?.dataset.hash === H3, 'a switch back to Column keeps the place and the selected commit')
+  await t.menu('[data-act="graphRefLayout"][data-layout="column"]'); await settle()
+  check(d.querySelector('.g-head .g-hrefs') && pane().scrollTop === 56 && d.querySelector('.g-row.sel')?.dataset.hash === H3, 'a switch back to Column keeps the place and the selected commit')
 
   // The drag of the edge of the header cell Branches / Tags.
   const drag = async (dx, { end = true } = {}) => {
@@ -1644,7 +1660,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   pane().scrollTop = 84
   n = logs(t)
   await t.stored('graphRefLayout', 'message'); await settle()
-  check(!d.querySelector('.g-head') && d.querySelector('.g-badges') && logs(t) === n && pane().scrollTop === 84, 'a stored graphRefLayout change shows the With message layout with no new scm.log, in place')
+  check(!d.querySelector('.g-head .g-hrefs') && d.querySelector('.g-badges') && logs(t) === n && pane().scrollTop === 84, 'a stored graphRefLayout change shows the With message layout with no new scm.log, in place')
   await t.stored('graphRefLayout', 'column'); await t.stored('graphRefWidth', 300); await settle()
   check(widths().join() === '300px' && logs(t) === n && pane().scrollTop === 84, 'a stored graphRefWidth change sets the width with no new scm.log, in place: ' + widths().join())
   t.w.close()
@@ -1652,7 +1668,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   // A tab that opens with stored values.
   t = colTab({ graphRefLayout: 'message' })
   await t.open(stubText); await settle()
-  check(!t.d.querySelector('.g-head') && !t.d.querySelector('.g-cell-refs') && t.d.querySelector('[data-layout="message"]').classList.contains('on'), 'a tab that opens with graphRefLayout message shows the With message layout')
+  check(t.d.querySelector('.g-head .g-hgrouped') && !t.d.querySelector('.g-cell-refs') && t.d.querySelector('.g-group')?.getAttribute('aria-pressed') === 'true', 'a tab that opens with graphRefLayout message shows the With message layout')
   t.w.close()
   t = colTab({ graphRefLayout: 'column', graphRefWidth: 300 })
   await t.open(stubText); await settle()
@@ -1662,8 +1678,8 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   const zh = colTab({}, 'zh-CN')
   await zh.open(stubText); await settle()
   check([...zh.d.querySelectorAll('.g-head .g-hc')].map((c) => c.textContent).join('|') === '图谱|分支 / 标签|消息' &&
-    [...zh.d.querySelectorAll('[data-act="graphRefLayout"]')].map((b) => b.textContent).join('|') === '分栏|随消息' && zh.d.querySelector('.ref-pop-wrap').nextElementSibling.title === '分支和标签名称',
-    'with the UI language Chinese the header and the switch are in Chinese')
+    zh.d.querySelector('.g-group')?.title === '将分支 / 标签与消息合并显示',
+    'with the UI language Chinese the header row and its group button are in Chinese')
   zh.w.close()
 
   // Task 11 (D18): a narrow list. jsdom has no layout: the test gives the width of the list (clientWidth of .graph-pane).
@@ -1938,42 +1954,41 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   let t = scopeTab()
   const d = t.d
   const logs = () => t.calls.filter(([c]) => c === 'scm.log')
-  const on = () => [...d.querySelectorAll('[data-act="graphScope"]')].filter((b) => b.classList.contains('on')).map((b) => b.dataset.all).join()
-  const pressed = () => [...d.querySelectorAll('[data-act="graphScope"]')].map((b) => b.getAttribute('aria-pressed')).join()
+  // D32: the label of the branches menu names the scope.
+  const on = () => ({ 'All branches': '1', 'Current branch': '0' })[d.querySelector('.g-branch-label')?.textContent] || ''
   const head = () => d.querySelector('.graph-list .g-count')?.textContent
   const rows = () => d.querySelectorAll('.g-row').length
   await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })); await settle()
-  check(logs().at(-1)?.[1].all === true && rows() === 120 && on() === '1' && pressed() === 'true,false', 'the tab opens on All branches with 120 rows: ' + rows() + ' ' + on())
+  check(logs().at(-1)?.[1].all === true && rows() === 120 && on() === '1', 'the tab opens on All branches with 120 rows: ' + rows() + ' ' + on())
   check(head() === 'All branches · 120+ commits', 'the list header says All branches and 120+ commits while more can load: ' + head())
   check(d.querySelector('.graph-list')?.firstElementChild?.classList.contains('g-count') && d.querySelector('.g-count + .g-head'), 'the header line is the first line of the list, over the header row of the Column layout')
 
   // A click on Current branch sends all: false and shows its reply.
   let n = logs().length
-  await t.click('[data-act="graphScope"][data-all="0"]'); await settle()
+  await t.menu('[data-act="graphScope"][data-all="0"]'); await settle()
   check(logs().length === n + 1 && logs().at(-1)[1].all === false && logs().at(-1)[1].skip === 0, 'a click on Current branch sends scm.log with all: false from the top')
-  check(rows() === 3 && d.querySelector('.g-row')?.dataset.hash === CUR[0].hash && on() === '0' && pressed() === 'false,true', 'Current branch shows its 3 commits and is the highlighted button: ' + rows() + ' ' + on())
+  check(rows() === 3 && d.querySelector('.g-row')?.dataset.hash === CUR[0].hash && on() === '0', 'Current branch shows its 3 commits and the branches menu says Current branch: ' + rows() + ' ' + on())
   check(head() === 'Current branch · 3 commits', 'the list header says Current branch and 3 commits: ' + head())
 
   // A click on All branches sends all: true and shows its reply again.
   n = logs().length
-  await t.click('[data-act="graphScope"][data-all="1"]'); await settle()
+  await t.menu('[data-act="graphScope"][data-all="1"]'); await settle()
   check(logs().length === n + 1 && logs().at(-1)[1].all === true, 'a click on All branches sends scm.log with all: true')
   check(rows() === 120 && on() === '1' && head() === 'All branches · 120+ commits', 'All branches shows its 120 rows again, highlighted, with its header: ' + rows() + ' ' + head())
 
-  // The active button is filled blue with white text; the other stays plain.
-  const rule = [...d.styleSheets].flatMap((s) => [...s.cssRules]).find((r) => r.selectorText === '.seg.g-scope button.on')
-  const hexOrRgb = (v, hex, rgb) => [hex, rgb].includes(String(v || '').toLowerCase())
-  check(rule && hexOrRgb(rule.style.background, '#3b82f6', 'rgb(59, 130, 246)') && hexOrRgb(rule.style.color, '#fff', 'rgb(255, 255, 255)'), 'the active scope button is filled #3b82f6 with white text: ' + (rule && rule.cssText))
-  check(/@media \(prefers-color-scheme: light\) \{ \.seg\.g-scope button\.on \{ background: #2563eb; \} \}/.test(html), 'in a light theme the active scope button is filled #2563eb, as the current branch chip')
-  check(d.querySelector('[data-act="graphScope"][data-all="1"]')?.closest('.seg.g-scope') && !d.querySelector('[data-act="graphScope"][data-all="0"]').classList.contains('on'), 'the other scope button stays plain')
+  // D32: the branches menu has a check mark on the active scope; the other item has none.
+  await t.click('#graphBranchBtn'); await settle()
+  const items = [...d.querySelectorAll('#graphBranchMenu [data-act="graphScope"]')]
+  check(items.map((b) => b.dataset.all + ':' + b.getAttribute('aria-checked') + ':' + b.querySelector('.ck').textContent).join() === '1:true:✓,0:false:', 'the branches menu marks All branches with a check: ' + items.map((b) => b.getAttribute('aria-checked')).join())
+  d.activeElement.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle()
 
   // A slow reply of an older load does not replace the newer list.
-  await t.click('[data-act="graphScope"][data-all="0"]'); await settle()
+  await t.menu('[data-act="graphScope"][data-all="0"]'); await settle()
   let release
   gate.hold = new Promise((r) => { release = r })
-  await t.click('[data-act="graphScope"][data-all="1"]'); await settle()
+  await t.menu('[data-act="graphScope"][data-all="1"]'); await settle()
   check(on() === '1' && rows() === 3 && head() === 'Current branch · 3 commits', 'while the reply of All branches is on its way, the button follows the click and the header still names the list on screen: ' + head())
-  await t.click('[data-act="graphScope"][data-all="0"]'); await settle()
+  await t.menu('[data-act="graphScope"][data-all="0"]'); await settle()
   release(); gate.hold = null; await settle()
   check(rows() === 3 && on() === '0' && head() === 'Current branch · 3 commits' && !d.querySelector('.g-loading'), 'the late reply of the older All branches load does not replace the newer Current branch list: ' + rows() + ' ' + head())
   t.w.close()
@@ -1991,7 +2006,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     }
   })
   await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: false })); await settle()
-  check(t.d.querySelector('.g-count')?.textContent === 'Current branch · 1 commit' && !t.d.querySelector('.g-head'), 'the With message layout has the header line too, with 1 commit: ' + t.d.querySelector('.g-count')?.textContent)
+  check(t.d.querySelector('.g-count')?.textContent === 'Current branch · 1 commit' && t.d.querySelector('.g-count + .g-head .g-hgrouped'), 'the With message layout has the header line too, with 1 commit: ' + t.d.querySelector('.g-count')?.textContent)
   t.w.close()
 }
 
@@ -2027,7 +2042,9 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   const head = () => d.querySelector('.graph-list .g-count')?.textContent
   const shown = () => [...d.querySelectorAll('.g-row')].map((r) => r.dataset.hash)
   const pop = () => d.getElementById('graphRefPop')
-  const btn = () => d.querySelector('[data-act="graphRefToggle"]')
+  // D32: the Refs list opens from the branches menu, under its button.
+  const btn = () => d.getElementById('graphBranchBtn')
+  const label = () => d.querySelector('.g-branch-label')?.textContent
   const list = () => [...pop().children].filter((x) => x.matches('.rp-sec, label')).map((x) => x.matches('.rp-sec') ? '#' + x.textContent : x.textContent + (x.classList.contains('rp-merged') ? '~' : ''))
   const pick = async (name, on = true) => {
     const cb = pop()?.querySelector(`input[data-graph-ref="${name}"]`)
@@ -2038,7 +2055,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(head() === 'All branches · 120+ commits' && btn()?.getAttribute('aria-expanded') === 'false', 'the refs tab opens on All branches: ' + head())
 
   // D30: the current branch at the top, then the unmerged refs, then the dimmed merged group, then the tags.
-  await t.click('[data-act="graphRefToggle"]'); await settle()
+  await t.menu('[data-act="graphRefToggle"]'); await settle()
   check(pop() && btn().getAttribute('aria-expanded') === 'true', 'a click on Refs opens the Refs list')
   check(list().join('|') === '#Local Branches|main|v0.1.x/topic|wip|#Remote Branches|origin/side|#Merged into main|no-flash~|old-fix~|origin/main~|#Tags|v1.0.0',
     'the Refs list shows the current branch, then the unmerged refs, then a dimmed Merged into main group, then the tags: ' + list().join('|'))
@@ -2057,41 +2074,185 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(logs().length === n + 1 && JSON.stringify(logs().at(-1)[1].refs) === '["v0.1.x/topic"]' && logs().at(-1)[1].all === false && logs().at(-1)[1].skip === 0,
     'a pick of v0.1.x/topic sends scm.log with refs ["v0.1.x/topic"] from the top: ' + JSON.stringify(logs().at(-1)?.[1]))
   check(shown().join() === OF['v0.1.x/topic'].map((c) => c.hash).join() && head() === '1 ref · 14 commits', 'the list shows the 14 commits of the picked ref and its header says 1 ref · 14 commits: ' + head())
-  check(btn().textContent === 'Refs (1)' && btn().classList.contains('primary') && !d.querySelector('[data-act="graphScope"].on'), 'the Refs button says Refs (1) and the scope buttons are off')
+  check(label() === '1 ref' && btn().classList.contains('on') && btn().title === 'Branches to show: 1 ref', 'the branches menu says 1 ref ▾ and is highlighted: ' + label())
   check(pop() && pop().scrollTop === 160 && d.activeElement?.dataset?.graphRef === 'v0.1.x/topic' && pop().querySelector('input[data-graph-ref="v0.1.x/topic"]').checked,
     'the Refs list stays open with the pick checked, focused and at the same place on screen: the Clear filter line above it moves the scroll by its 40 px: ' + pop()?.scrollTop)
 
   // A merged ref can still be picked: two refs, their commits, the header names both.
   await pick('old-fix')
-  check(JSON.stringify(logs().at(-1)[1].refs) === '["v0.1.x/topic","old-fix"]' && head() === '2 refs · 57 commits' && btn().textContent === 'Refs (2)' && pop().scrollTop === 160,
+  check(JSON.stringify(logs().at(-1)[1].refs) === '["v0.1.x/topic","old-fix"]' && head() === '2 refs · 57 commits' && label() === '2 refs' && pop().scrollTop === 160,
     'a pick of the merged old-fix adds it: 2 refs · 57 commits, Refs (2): ' + head())
 
   // Escape closes the list and keeps the filter; the focus goes back to the Refs button.
   d.activeElement.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle()
-  check(!pop() && btn().getAttribute('aria-expanded') === 'false' && d.activeElement === btn() && head() === '2 refs · 57 commits', 'Escape closes the Refs list, keeps the filter and focuses the Refs button')
+  check(!pop() && btn().getAttribute('aria-expanded') === 'false' && d.activeElement === btn() && head() === '2 refs · 57 commits', 'Escape closes the Refs list, keeps the filter and focuses the branches menu button')
 
   // A click outside closes the list; a click inside does not.
-  await t.click('[data-act="graphRefToggle"]'); await settle()
+  await t.menu('[data-act="graphRefToggle"]'); await settle()
   pop().querySelector('label').dispatchEvent(new t.w.MouseEvent('mousedown', { bubbles: true }))
   check(!!pop(), 'a mousedown inside the Refs list keeps it open')
   d.querySelector('.graph-pane').dispatchEvent(new t.w.MouseEvent('mousedown', { bubbles: true })); await settle()
   check(!pop() && btn().getAttribute('aria-expanded') === 'false', 'a mousedown on the list of commits closes the Refs list')
 
   // Clear filter goes back to the scope.
-  await t.click('[data-act="graphRefToggle"]'); await settle()
+  await t.menu('[data-act="graphRefToggle"]'); await settle()
   n = logs().length
   await t.click('[data-act="graphClearRefs"]'); await settle()
-  check(logs().length === n + 1 && !logs().at(-1)[1].refs && logs().at(-1)[1].all === true && shown().length === 120 && head() === 'All branches · 120+ commits' && btn().textContent === 'Refs',
+  check(logs().length === n + 1 && !logs().at(-1)[1].refs && logs().at(-1)[1].all === true && shown().length === 120 && head() === 'All branches · 120+ commits' && label() === 'All branches' && !btn().classList.contains('on'),
     'Clear filter goes back to All branches: ' + head())
   t.w.close()
 
   // An older worker that sends no merged field: one group, as before.
   t = refTab(false)
   await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })); await settle()
-  await t.click('[data-act="graphRefToggle"]'); await settle()
+  await t.menu('[data-act="graphRefToggle"]'); await settle()
   const plain = [...t.d.getElementById('graphRefPop').querySelectorAll('.rp-sec, label')].map((x) => x.textContent).join('|')
   check(plain === 'Local Branches|main|no-flash|v0.1.x/topic|old-fix|wip|Remote Branches|origin/side|origin/main|Tags|v1.0.0' && !t.d.querySelector('.rp-merged'),
     'with no merged field the Refs list has no merged group: ' + plain)
+  t.w.close()
+}
+
+// ---- GitLanes: the short top bar, the branches menu, the Settings menu and the header row layout button (task 17, D32) ----
+{
+  const H2 = 'b'.repeat(40)
+  const commits = [
+    { hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', refs: ['HEAD -> main', 'topic'], refKinds: ['head', 'local'], parents: [H2], subject: 'Fix price' },
+    { hash: H2, short: 'bbbbbbb', author: 'Bob', date: '2 hours ago', refs: [], refKinds: [], parents: [], subject: 'Add cart' }
+  ]
+  const graph = commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 }))
+  const barTab = (lang = 'auto', store = {}) => mount({
+    files: [{ path: 'src/a.ts', status: 'M', added: 2, removed: 1 }], lang, store,
+    extra: {
+      'scm.activeRepo': () => ({ workspaceId: 'w1', active: '', id: 'w1', repos: [{ id: 'w1', path: '', name: 'demo', isRoot: true }], truncated: false }),
+      'scm.log': () => ({ commits, graph }),
+      'scm.branches': () => ({ branches: [{ name: 'main', current: true }, { name: 'topic', current: false }] }),
+      'scm.refs': () => ({ remotes: [], remoteBranches: [], tags: [] }),
+      'scm.commitInfo': (i) => { const c = commits.find((x) => x.hash === i.hash); return { ...c, email: 'a@x.io', timestamp: 1700000000, message: c.subject } }
+    }
+  })
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
+  const stubText = JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })
+  const logs = (t) => t.calls.filter(([n]) => n === 'scm.log')
+  const sets = (t, name, k) => t.calls.filter(([n, key]) => n === name && key === k).map(([, , v]) => v)
+  let t = barTab()
+  await t.open(stubText); await settle()
+  const d = t.d
+  const bar = () => d.querySelector('.atlas-bar.g-bar')
+  const label = () => d.querySelector('.g-branch-label')?.textContent
+  const menuItems = (id) => [...(d.getElementById(id)?.querySelectorAll('.g-msec, .g-mi') || [])].map((x) => x.classList.contains('g-msec') ? '#' + x.textContent : (x.getAttribute('aria-checked') === 'true' ? '✓' : '') + x.textContent.replace('✓', ''))
+  const escape = async () => { d.activeElement.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle() }
+
+  // The top bar: the repo, the search, the branches menu, Refresh and Settings, and none of the old text buttons.
+  const parts = [...bar().children].map((c) => c.matches('.g-repo') ? 'repo' : c.id === 'graphQuery' ? 'search' : c.querySelector('#graphBranchBtn') ? 'branches' : c.matches('[data-act="graphRefresh"]') ? 'refresh' : c.querySelector('#graphSettingsBtn') ? 'settings' : c.className)
+  check(parts.join() === 'repo,search,branches,refresh,settings', 'the top bar has the repo, the search, the branches menu, Refresh and Settings in this order: ' + parts.join())
+  const texts = [...bar().querySelectorAll('button')].map((b) => b.textContent.trim())
+  check(!texts.some((x) => /^(All branches|Current branch|Refs|Column|With message|Refresh|Split|Inline)( \(\d+\))?$/.test(x) && x !== label()) && !bar().querySelector('[data-mode], .seg, [data-act="graphScope"], [data-act="graphRefLayout"]') && !bar().querySelector('.path-title'),
+    'the old text buttons All branches, Current branch, Refs, Column, With message, Refresh, Split and Inline are gone from the top bar: ' + texts.join('|'))
+  const ibtns = [...bar().querySelectorAll('.g-ibtn')]
+  check(ibtns.map((b) => b.querySelector('svg')?.dataset.icon + ':' + b.title + ':' + b.getAttribute('aria-label')).join() === 'refresh:Refresh:Refresh,settings-gear:Settings:Settings',
+    'Refresh and Settings are the codicons refresh and settings-gear, each with a hover title and an aria-label: ' + ibtns.map((b) => b.title).join())
+  const bb = d.getElementById('graphBranchBtn')
+  check(bb.querySelector('svg.g-ci')?.dataset.icon === 'filter' && bb.querySelector('svg.chev') && label() === 'All branches' && bb.title === 'Branches to show: All branches' && bb.getAttribute('aria-label') === bb.title && bb.getAttribute('aria-expanded') === 'false',
+    'the branches menu button has the codicon filter, the label All branches ▾ and a hover title: ' + bb.title)
+  check(/\.atlas-bar\.g-bar input\.search \{ flex: 1 1 0;/.test(d.querySelector('style').textContent) && !d.getElementById('graphQuery').getAttribute('style'), 'the search box takes the free width of the bar and shrinks first')
+  let n = logs(t).length
+  await t.click('[data-act="graphRefresh"]'); await settle()
+  check(logs(t).length === n + 1, 'the Refresh icon loads the list again')
+
+  // The branches menu: All branches, Current branch, and Choose branches and tags…, which opens the Refs list.
+  await t.click('#graphBranchBtn'); await settle()
+  check(menuItems('graphBranchMenu').join('|') === '✓All branches|Current branch|Choose branches and tags…' && d.getElementById('graphBranchBtn').getAttribute('aria-expanded') === 'true' &&
+    d.getElementById('graphBranchMenu').getAttribute('role') === 'menu' && d.activeElement?.dataset.all === '1',
+    'a click opens the branches menu with a check on All branches and the focus on it: ' + menuItems('graphBranchMenu').join('|'))
+  d.activeElement.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); await tick()
+  check(d.activeElement?.dataset.all === '0', 'ArrowDown moves to Current branch')
+  await escape()
+  check(!d.getElementById('graphBranchMenu') && d.activeElement === d.getElementById('graphBranchBtn') && d.getElementById('graphBranchBtn').getAttribute('aria-expanded') === 'false', 'Escape closes the menu and focuses its button')
+  n = logs(t).length
+  await t.menu('[data-act="graphScope"][data-all="0"]'); await settle()
+  check(logs(t).length === n + 1 && logs(t).at(-1)[1].all === false && label() === 'Current branch' && !d.getElementById('graphBranchMenu') && d.querySelector('.g-count-mode')?.textContent === 'Current branch',
+    'Current branch in the menu loads the current branch, closes the menu, and the label and the list header follow: ' + label())
+  await t.click('#graphBranchBtn'); await settle()
+  check(menuItems('graphBranchMenu').join('|') === 'All branches|✓Current branch|Choose branches and tags…', 'the check mark follows the scope')
+  d.querySelector('.graph-pane').dispatchEvent(new t.w.MouseEvent('mousedown', { bubbles: true })); await settle()
+  check(!d.getElementById('graphBranchMenu'), 'a mousedown outside closes the branches menu')
+  await t.menu('[data-act="graphRefToggle"]'); await settle()
+  const pop = d.getElementById('graphRefPop')
+  check(pop && !d.getElementById('graphBranchMenu') && pop.closest('.g-menu-wrap')?.querySelector('#graphBranchBtn') && d.getElementById('graphBranchBtn').getAttribute('aria-expanded') === 'true',
+    'Choose branches and tags… opens the Refs list under the branches menu button')
+  const box = pop?.querySelector('input[data-graph-ref="topic"]')
+  if (box) { box.checked = true; box.dispatchEvent(new t.w.Event('change', { bubbles: true })); await settle() }
+  check(JSON.stringify(logs(t).at(-1)[1].refs) === '["topic"]' && label() === '1 ref' && d.getElementById('graphBranchBtn').classList.contains('on') && d.querySelector('.g-count-mode')?.textContent === '1 ref',
+    'a picked ref filters the list and the label says 1 ref ▾: ' + label())
+  await t.click('#graphBranchBtn'); await settle()
+  check(!d.getElementById('graphRefPop') && !d.getElementById('graphBranchMenu'), 'a click on the button closes the open Refs list')
+  await t.click('#graphBranchBtn'); await settle()
+  check(menuItems('graphBranchMenu').join('|') === 'All branches|Current branch|✓Choose branches and tags…', 'with refs picked the check is on Choose branches and tags…')
+  await t.click('[data-act="graphScope"][data-all="1"]'); await settle()
+  check(label() === 'All branches' && !logs(t).at(-1)[1].refs && logs(t).at(-1)[1].all === true, 'All branches clears the refs and loads every branch')
+
+  // The header row, in both layouts; its combine button switches them, and its title follows.
+  const group = () => d.querySelector('.g-head .g-group')
+  check([...d.querySelectorAll('.g-head .g-hc')].map((c) => c.textContent).join('|') === 'Graph|Branches / Tags|Message' && group()?.closest('.g-hrefs') &&
+    group().nextElementSibling?.classList.contains('g-resize') && group().querySelector('svg')?.dataset.icon === 'combine' &&
+    group().title === 'Group Branches / Tags with Message' && group().getAttribute('aria-label') === group().title && group().getAttribute('aria-pressed') === 'false',
+    'the Column layout: the header row Graph, Branches / Tags, Message, with the combine button at the right edge of Branches / Tags: ' + group()?.title)
+  d.querySelector('.graph-pane').scrollTop = 28
+  n = logs(t).length
+  await t.click('.g-head .g-group'); await settle()
+  const hc = [...d.querySelectorAll('.g-head > *')]
+  check(hc.map((c) => c.classList.contains('g-hgraph') ? 'graph' : c.textContent).join('|') === 'graph|Branches / Tags + Message' && hc[1].firstElementChild === group() &&
+    group().title === 'Ungroup Branches / Tags from Message' && group().getAttribute('aria-label') === group().title && group().getAttribute('aria-pressed') === 'true' &&
+    !d.querySelector('.g-cell-refs') && d.querySelector('.g-row .g-badges') && sets(t, 'storage.set', 'graphRefLayout').join() === 'message' && logs(t).length === n,
+    'a click groups the names with the message: the header reads Graph, then the highlighted button and Branches / Tags + Message, and the choice is stored: ' + group()?.title)
+  check(/\.g-group\[aria-pressed="true"\] \{ background:/.test(d.querySelector('style').textContent), 'the button is highlighted while grouped')
+  await t.click('.g-head .g-group'); await settle()
+  check(d.querySelector('.g-hrefs .g-group')?.getAttribute('aria-pressed') === 'false' && d.querySelector('.g-cell-refs') && sets(t, 'storage.set', 'graphRefLayout').join() === 'message,column',
+    'a second click puts the names back in their own column')
+
+  // The Settings menu: the layout, the diff and the language, with a check mark on each current choice.
+  await t.click('#graphSettingsBtn'); await settle()
+  check(menuItems('graphSettingsMenu').join('|') === '#Branches / Tags|✓In their own column|Grouped with the message|#Diff|✓Split|Inline|#Language|✓Auto (follow Orca)|English|简体中文' &&
+    d.getElementById('graphSettingsBtn').getAttribute('aria-expanded') === 'true',
+    'the Settings menu lists the layout, the diff and the language with checks: ' + menuItems('graphSettingsMenu').join('|'))
+  await t.click('[data-act="graphRefLayout"][data-layout="message"]'); await settle()
+  check(!d.getElementById('graphSettingsMenu') && d.querySelector('.g-hgrouped') && sets(t, 'storage.set', 'graphRefLayout').at(-1) === 'message', 'Grouped with the message switches the layout and closes the menu')
+  await t.menu('[data-act="graphRefLayout"][data-layout="column"]'); await settle()
+  check(d.querySelector('.g-hrefs') && sets(t, 'storage.set', 'graphRefLayout').at(-1) === 'column', 'In their own column switches it back')
+  await t.menu('[data-act="graphDiffMode"][data-diff="inline"]'); await settle()
+  check(sets(t, 'storage.set', 'diffMode').join() === 'inline', 'Inline in the Settings menu stores diffMode inline')
+  await t.click('#graphSettingsBtn'); await settle()
+  check(menuItems('graphSettingsMenu').slice(3, 6).join('|') === '#Diff|Split|✓Inline', 'the check mark follows the diff mode')
+  await escape()
+
+  // Split / Inline are in the header of the file diff of the details pane.
+  await t.click('.g-row'); await settle()
+  const diffHead = () => d.querySelector('.gi-diff .card-h')
+  check(diffHead()?.querySelector('.hash')?.textContent === 'src/a.ts' && [...diffHead().querySelectorAll('.seg button')].map((b) => b.textContent + (b.classList.contains('on') ? '*' : '')).join('|') === 'Split|Inline*',
+    'the header of the file diff has Split / Inline with Inline on: ' + diffHead()?.textContent)
+  await t.click('.gi-diff .card-h [data-mode="split"]'); await settle()
+  check(sets(t, 'storage.set', 'diffMode').join() === 'inline,split' && diffHead()?.querySelector('[data-mode="split"]')?.classList.contains('on'), 'Split in the file diff header stores diffMode split')
+
+  // Language: the plugin setting uiLanguage, written with orca.settings as Orca's Settings page writes it.
+  await t.menu('[data-act="graphLang"][data-lang="zh-CN"]'); await settle()
+  check(sets(t, 'settings.set', 'uiLanguage').join() === 'zh-CN' && label() === '全部分支' && d.getElementById('graphSettingsBtn').title === '设置' && d.querySelector('[data-act="graphRefresh"]').title === '刷新' &&
+    d.getElementById('graphBranchBtn').title === '显示的分支: 全部分支' && group()?.title === '将分支 / 标签与消息合并显示',
+    '简体中文 writes uiLanguage zh-CN and the tab turns Chinese: ' + label() + ' / ' + d.getElementById('graphSettingsBtn').title)
+  await t.click('#graphSettingsBtn'); await settle()
+  check(menuItems('graphSettingsMenu').join('|') === '#分支 / 标签|✓单独一栏|与消息合并|#差异|✓双栏|内联|#语言|自动（跟随 Orca）|English|✓简体中文', 'the Settings menu in Chinese, with the check on 简体中文: ' + menuItems('graphSettingsMenu').join('|'))
+  await t.click('#graphBranchBtn'); await settle()
+  check(!d.getElementById('graphSettingsMenu') && menuItems('graphBranchMenu').join('|') === '✓全部分支|当前分支|选择分支和标签…', 'opening the branches menu closes the Settings menu; the branches menu in Chinese')
+  await t.menu('[data-act="graphLang"][data-lang="auto"]'); await settle()
+  check(sets(t, 'settings.set', 'uiLanguage').join() === 'zh-CN,auto' && label() === 'All branches', 'Auto writes uiLanguage auto and the tab follows Orca (English here)')
+  t.w.close()
+
+  // A tab that opens in the grouped layout shows the header row too.
+  t = barTab('en', { graphRefLayout: 'message' })
+  await t.open(stubText); await settle()
+  check(t.d.querySelector('.g-head .g-hgrouped')?.textContent === 'Branches / Tags + Message' && t.d.querySelector('.g-group')?.getAttribute('aria-pressed') === 'true', 'a tab that opens grouped shows the grouped header row')
+  await t.click('#graphSettingsBtn'); await settle()
+  check(t.d.querySelector('#graphSettingsMenu [data-lang="en"]')?.getAttribute('aria-checked') === 'true' && t.d.querySelector('#graphSettingsMenu [data-layout="message"]')?.getAttribute('aria-checked') === 'true',
+    'with uiLanguage en the Settings menu checks English and the grouped layout')
   t.w.close()
 }
 
