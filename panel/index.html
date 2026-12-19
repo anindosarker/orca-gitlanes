@@ -550,7 +550,11 @@
   .clab { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; overflow: hidden; white-space: nowrap; }
   .clab .csub { flex: 0 1 auto; min-width: 0; }
   .clab .cdesc { flex: 0 10000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: 11.5px; }
-  .ctips { flex: none; color: var(--dim); font-size: 11px; letter-spacing: .01em; }
+  /* The tips chip keeps its whole name: the message and the description shrink first. Only a chip wider than the
+     row on its own is cut, with "…" on the name (its full name is the title). The 12px are the two gaps of .clab. */
+  .ctips { flex: none; display: flex; min-width: 0; max-width: calc(100% - 12px); white-space: pre;
+          color: var(--dim); font-size: 11px; letter-spacing: .01em; }
+  .ctips .ctip { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .crow.status .clab { align-items: center; }
   .crow.status .cav.st { color: var(--dim); } .crow.status .cav.st.up { color: var(--add); } .crow.status .cav.st.down { color: #6aa8ff; } .crow.status .cav.st.warn { color: var(--mod); }
   .crow.status .cav.cb { border: 0; background: none; }
@@ -1589,9 +1593,10 @@ function historyRows(h) {
 
 /**
  * GitLens's label prefix for a commit: its branch and tag tips, shortened as its "compact" mode does. The checked-out
- * branch is left out; its upstream shows as just the remote's name; only the first is named, with ", …" for more; and
- * the whole thing is cut to 11 characters. (Read from GitLens's `getBranchesAndTagsTipsLookup` and its commit label
- * template `${❰ tips|11? ❱➤  }${message}`.)
+ * branch is left out; its upstream shows as just the remote's name; only the first is named, with ", …" for more.
+ * (Read from GitLens's `getBranchesAndTagsTipsLookup` and its commit label template `${❰ tips|11? ❱➤  }${message}`.)
+ * Unlike GitLens, the name is not cut to 11 characters (D22): the row cuts the message first, and the chip only when
+ * it alone is wider than the row (CSS `.ctips`).
  */
 function tipsFor(c, h) {
   const cur = h.currentRef ? h.currentRef.name : ''
@@ -1602,8 +1607,7 @@ function tipsFor(c, h) {
     return r.category === 'remote branches' && cur && slash > 0 && r.name.slice(slash + 1) === cur ? r.name.slice(0, slash) : r.name
   })
   if (!names.length) return ''
-  const text = names[0] + (names.length > 1 ? ', …' : '')
-  return text.length > 11 ? text.slice(0, 10) + '…' : text
+  return names[0] + (names.length > 1 ? ', …' : '')
 }
 
 /** "55 seconds ago" for the freshest fetches, the coarser relative style after that. */
@@ -1673,7 +1677,7 @@ function commitRowHTML(r, h) {
   const desc = `${c.you ? 'You' : c.author}, ${ago(c.timestamp)}`
   return `<div class="crow ${unpublished ? 'unpub' : ''}" data-act="toggleCommitFiles" ${a} title="${esc(c.message)}" data-tip-interactive="1">` +
     `${icon('chevD', 'cchev' + (open ? '' : ' closed'))}${marker}` +
-    `<span class="clab">${tips ? `<span class="ctips" title="${esc((c.refs || []).map((x) => x.name).join(', '))}">❰ ${esc(tips)} ❱➤</span>` : ''}<span class="csub">${esc(c.subject)}</span><span class="cdesc">${esc(desc)}</span></span>` +
+    `<span class="clab">${tips ? `<span class="ctips" title="${esc((c.refs || []).map((x) => x.name).join(', '))}">❰ <span class="ctip">${esc(tips)}</span> ❱➤</span>` : ''}<span class="csub">${esc(c.subject)}</span><span class="cdesc">${esc(desc)}</span></span>` +
     `<span class="cacts ${armed ? 'armed' : ''}">${acts}</span></div>` + (open ? commitExpandedHTML(c) : '')
 }
 

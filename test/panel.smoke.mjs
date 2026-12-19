@@ -530,6 +530,41 @@ check(called('openExternal') && calls.filter(([n]) => n === 'openExternal').at(-
   await reload()
 }
 
+// D22: a branch chip of the Commits list shows its whole name; the message is cut first. jsdom has no layout, so the
+// cut is proven by the computed styles: the chip never shrinks, the message shrinks to nothing with "…", and only
+// a chip wider than the row (`max-width`) cuts its name with "…", its full name in the title.
+{
+  const real = handlers['scm.history']
+  const reload = async () => { await click('#commits [data-act="reloadHistory"]'); await tick() }
+  const one = (name, subject, more = []) => (i) => {
+    const h = real(i)
+    return { ...h, items: [{ ...h.items[0], hash: H('e'), short: 'eeeeeee', subject, message: subject, refs: [ref('refs/heads/' + name, name, 'branches'), ...more] }, h.items[1]] }
+  }
+  const long = 'chore(release): 2.4.0-rc.1 with every note of the release written out in one very long subject line'
+  // As in the store images: the row also has a tag, so the chip reads "release/2.4, …" (the old 11-character cut made it "release/2.…").
+  handlers['scm.history'] = one('release/2.4', long, [ref('refs/tags/v2.4.0-rc.1', 'v2.4.0-rc.1', 'tags')])
+  await reload()
+  const row = d.querySelector('#commits .crow[data-hash="' + H('e') + '"]')
+  const tips = row?.querySelector('.ctips'), tip = tips?.querySelector('.ctip'), sub = row?.querySelector('.csub')
+  check(tips?.textContent === '❰ release/2.4, … ❱➤' && tip?.textContent === 'release/2.4, …', 'D22: the chip shows its whole name, not "release/2.…": ' + tips?.textContent)
+  check(tips?.getAttribute('title') === 'release/2.4, v2.4.0-rc.1', 'D22: the chip\'s title names every label: ' + tips?.getAttribute('title'))
+  const cs = (el) => w.getComputedStyle(el)
+  check(tips && cs(tips).flexShrink === '0', 'D22: the chip does not shrink while the message can: flex-shrink ' + (tips && cs(tips).flexShrink))
+  check(sub?.textContent === long && cs(sub).minWidth === '0' && cs(sub).overflow === 'hidden' && cs(sub).textOverflow === 'ellipsis' && cs(sub).whiteSpace === 'nowrap' && Number(cs(sub).flexShrink) > 0,
+    'D22: the long message shrinks and is cut with "…"')
+  const huge = 'release/2.4-' + 'very-long-branch-name-'.repeat(12)
+  handlers['scm.history'] = one(huge, 'short')
+  await reload()
+  const row2 = d.querySelector('#commits .crow[data-hash="' + H('e') + '"]')
+  const tips2 = row2?.querySelector('.ctips'), tip2 = tips2?.querySelector('.ctip')
+  check(tip2?.textContent === huge && tips2.getAttribute('title') === huge, 'D22: a chip wider than the row keeps its full name as title: ' + tips2?.getAttribute('title'))
+  check(tips2 && cs(tips2).maxWidth === 'calc(100% - 12px)' && cs(tips2).minWidth === '0' && cs(tips2).whiteSpace === 'pre',
+    'D22: the chip is never wider than the row (max-width), so its name is cut: ' + (tips2 && cs(tips2).maxWidth))
+  check(tip2 && cs(tip2).minWidth === '0' && cs(tip2).overflow === 'hidden' && cs(tip2).textOverflow === 'ellipsis', 'D22: a cut chip name ends with "…"')
+  handlers['scm.history'] = real
+  await reload()
+}
+
 // ---- undo the latest commit ----
 const undos = d.querySelectorAll('#commits [data-act="undoCommit"]')
 check(undos.length === 1 && undos[0].closest('.crow').dataset.hash === H('a'), 'only the latest commit has an Undo button')
