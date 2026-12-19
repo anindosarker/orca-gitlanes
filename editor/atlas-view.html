@@ -488,8 +488,8 @@ const freshAtlas = () => ({
   graphLabelsOpen: null,
   // The worktrees of the repo the tab shows (`scm.log` with `worktrees: true`), for the worktree marks of the chips (D26).
   graphWorktrees: [],
-  // The user closed the commit details pane: no commit is selected until a click on a row.
-  graphDetailsClosed: false,
+  // The commit details pane is closed: no commit is selected until a click on a row. A tab opens with it closed (D27).
+  graphDetailsClosed: true,
   // The repo the Commit Graph tab shows: the active repo of its workspace (`scm.activeRepo`), which it follows.
   graphRepo: null, graphRepoId: null, graphRepoOpen: false, graphRepoFocus: 0,
   graphSelected: null, graphInfo: null, graphFiles: [], graphFilePath: null, graphFileDiff: null, graphLoading: false,
