@@ -102,8 +102,8 @@
         return activeReply()
       },
       'scm.status': (path) => D.status(path),
-      'scm.branches': () => ({ branches: D.BRANCHES.map((name) => ({ name, current: name === 'main' })) }),
-      'scm.refs': () => ({ remotes: ['origin'], remoteBranches: D.REMOTE_BRANCHES.slice(), tags: D.TAGS.slice() }),
+      'scm.branches': (path) => ({ branches: D.refsOf(path).branches.map((name) => ({ name, current: name === 'main' })) }),
+      'scm.refs': (path) => ({ remotes: ['origin'], remoteBranches: D.refsOf(path).remoteBranches.slice(), tags: D.refsOf(path).tags.slice() }),
       'scm.log': (path, input) => {
         const list = logList(path, input)
         const skip = Math.max(Math.trunc(input.skip) || 0, 0)
@@ -132,8 +132,10 @@
       'scm.commitFiles': (path, input) => ({ files: D.commitFiles(path, input.hash) }),
       'scm.commitFileDiff': (path, input) => ({ text: D.commitFileDiff(path, input.hash, input.path), truncated: false }),
       'scm.stashes': () => ({ stashes: [] }),
+      // The main checkout, which Orca shows, then the linked worktrees of the repo, which no Orca workspace opens.
       'scm.worktrees': (path) => ({
         worktrees: [{ path: ws.path + (path ? '/' + path : ''), name: ws.worktree, branch: 'main', head: D.history(path).head.slice(0, 7), detached: false, locked: false, isMain: true, isCurrent: true, workspaceId: ws.id, changes: D.status(path).changes.length }]
+          .concat(D.linkedWorktrees(path).map((w) => ({ ...w, head: (D.resolveRef(path, w.branch) || D.history(path).head).slice(0, 7), detached: false, locked: false, isMain: false, isCurrent: false, workspaceId: null })))
       }),
       'scm.prCurrent': (path) => ({ supported: true, repo: 'acme/' + repoOf(path).name, head: 'main', pr: null, canCreate: false }),
       'scm.prList': (path) => ({ repo: 'acme/' + repoOf(path).name, prs: [], hasMore: false }),

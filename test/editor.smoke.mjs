@@ -1516,9 +1516,16 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(new Set([icon(cLocal), icon(cRemote), icon(cTag)]).size === 3 && icon(cRemote) === 'remote' && icon(cTag) === 'tag' && icon(cLocal) === 'branch',
     'the chips of a local branch, a remote branch and a tag have three different icons: ' + [cLocal, cRemote, cTag].map(icon).join())
   check([cMain, cLocal, cRemote, cTag].map((c) => c.textContent).join() === 'main,feature/x,origin/main,v1', 'the chip text is the name without HEAD -> and without tag: ' + chipsOf(HASH).map((c) => c.textContent).join())
-  check([cLocal, cRemote, cTag].every((c) => /border-color:\s*#e5c07b/i.test(c.getAttribute('style')) && /(^|;)\s*color:\s*#e5c07b/i.test(c.getAttribute('style'))),
+  check([cLocal, cRemote, cTag].every((c) => /(^|;)\s*--lc:\s*#e5c07b/i.test(c.getAttribute('style')) && c.classList.contains('lc')),
     'the chips of the row on the lane with color index 2 have the color GRAPH_COLORS[2] #e5c07b: ' + cLocal.getAttribute('style'))
-  check(cMain.classList.contains('head') && !cMain.getAttribute('style'), 'the chip of the current branch has the class of the head mark')
+  check(cMain.classList.contains('head') && !cMain.classList.contains('lc') && !cMain.getAttribute('style'), 'the chip of the current branch has the class of the head mark')
+  // D20: the lane colors are light, so the chip text on a light theme is a darker shade of the lane, in both layouts.
+  const css = d.querySelector('style').textContent
+  const lightCss = css.slice(css.indexOf('@media (prefers-color-scheme: light)', css.indexOf('.g-badge.lc')))
+  check(/\.g-badge\.lc \{ border-color: var\(--lc\); color: var\(--lc\); \}/.test(css) &&
+    /^@media \(prefers-color-scheme: light\) \{[^@]*\.g-badge\.lc \{[^}]*color: color-mix\(in srgb, var\(--lc\) 55%, #000\)/.test(lightCss) &&
+    /^@media \(prefers-color-scheme: light\) \{[^@]*\.g-badge\.head \{[^}]*color: #1d4ed8/.test(lightCss),
+    'a lane chip takes its color from --lc, and on a light theme its text and the head chip are darker: ' + lightCss.slice(0, 80))
   check(refCell(H2).children.length === 0 && refCell(H2).style.width === refCell(HASH).style.width && row(H2).children[2].classList.contains('g-sub') &&
     row(H2).querySelector('.g-cell-graph').style.width === row(HASH).querySelector('.g-cell-graph').style.width,
     'a row with no label has an empty labels cell of the same width, so its message starts at the same place')
@@ -1544,6 +1551,9 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   const r0 = row(HASH)
   check(!d.querySelector('.g-head') && !d.querySelector('.g-cell-refs') && r0.querySelector('.g-badges') && r0.querySelector('.g-badges').compareDocumentPosition(r0.querySelector('.g-sub')) & t.w.Node.DOCUMENT_POSITION_FOLLOWING,
     'a click on With message shows the labels before the message, with no header row and no labels cell')
+  const msgChips = [...r0.querySelectorAll('.g-badges .g-badge:not(.g-more)')]
+  check(msgChips.length && msgChips.every((c) => c.classList.contains('head') ? !c.classList.contains('lc') : c.classList.contains('lc') && /--lc:\s*#/i.test(c.getAttribute('style'))),
+    'in the With message layout a chip also takes its lane color from --lc, so a light theme makes its text darker: ' + msgChips.map((c) => c.className).join())
   check(sets(t, 'graphRefLayout').map(([, , v]) => v).join() === 'message', 'a click on With message calls orca.storage.set(graphRefLayout, message)')
   check(logs(t) === n && pane().scrollTop === 56 && d.querySelector('.g-row.sel')?.dataset.hash === H3 && d.querySelector('.graph-inspector .subject')?.textContent === 'Init',
     'a switch of the layout loads nothing, keeps the commit at the top of the view in place and keeps the selected commit: ' + pane().scrollTop)

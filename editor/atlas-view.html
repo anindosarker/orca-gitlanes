@@ -413,6 +413,14 @@
   .g-badge.remote { border-color: #a78bfa; color: #c4b5fd; }
   .g-badge.tag { border-color: #d19a66; color: #e5c07b; }
   .g-badge.other { border-style: dashed; color: var(--dim); }
+  /* A chip in the color of its row's lane (--lc). The lane colors are light, so on a light theme the text is darker. */
+  .g-badge.lc { border-color: var(--lc); color: var(--lc); }
+  @media (prefers-color-scheme: light) {
+    .g-badge.head { border-color: #2563eb; color: #1d4ed8; }
+    .g-badge.remote { border-color: #8b5cf6; color: #6d28d9; }
+    .g-badge.tag { border-color: #b7791f; color: #8a5a12; }
+    .g-badge.lc { border-color: var(--lc); color: color-mix(in srgb, var(--lc) 55%, #000); }
+  }
   .g-badge.g-more { flex: none; font-family: inherit; color: inherit; cursor: pointer; }
   .g-badge .g-ico { width: 10px; height: 10px; margin: 0 3px -1px 0; fill: none; stroke: currentColor; stroke-width: 1.5; vertical-align: baseline; }
   .g-badge.g-more:hover, .g-badge.g-more[aria-expanded="true"] { border-color: var(--orca-primary, #3794ff); }
@@ -1576,11 +1584,14 @@ const LABEL_ICONS = {
 const LABEL_ICON_OF = { head: 'branch', local: 'branch', remote: 'remote', tag: 'tag', other: 'ref' }
 /** The color of the lane of a row, for its chips; a search result has no lanes. */
 const graphRowColor = (idx) => { const g = state.graphLanes[idx]; return g ? GRAPH_COLORS[(g.color || 0) % GRAPH_COLORS.length] : '' }
-/** A chip: the icon of its kind and its name; the border and the text in the color of its row's lane (the current branch keeps its mark). */
+/**
+ * A chip: the icon of its kind and its name; the border and the text in the color of its row's lane, --lc (the current
+ * branch keeps its mark). On a light theme the CSS of `.g-badge.lc` makes the text darker than the lane.
+ */
 function graphChipHTML(l, tag = 'span', color = '') {
   const icon = LABEL_ICON_OF[l.kind] || 'ref'
-  const style = color && l.kind !== 'head' ? ` style="border-color:${color};color:${color}"` : ''
-  return `<${tag} class="g-badge ${l.kind}" title="${esc(l.name)}"${style}>` +
+  const lane = color && l.kind !== 'head'
+  return `<${tag} class="g-badge ${l.kind}${lane ? ' lc' : ''}" title="${esc(l.name)}"${lane ? ` style="--lc:${color}"` : ''}>` +
     `<svg class="g-ico" data-icon="${icon}" viewBox="0 0 16 16" aria-hidden="true">${LABEL_ICONS[icon]}</svg>${esc(l.name)}</${tag}>`
 }
 // The width of a chip without a read of the layout (the smoke test has none): about 6 px a character at 10.5 px, its icon, padding and border.
