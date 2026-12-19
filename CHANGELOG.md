@@ -6,6 +6,7 @@ All notable changes are listed here.
 
 ### Changed
 - **Worktrees Group**: the linked worktrees of a repository no longer fill the Repositories section as a flat list. They sit under one `Worktrees` group row, directly under the repository row, with a chevron and their count. A click on the group row, or `Enter` or `Space` on it, opens or closes it. The group is closed by default, and its state is kept with the other section states, so it stays after a reload. While it is closed, the row of the linked worktree Orca shows still shows under it, with its check mark, its sync and new-branch buttons and its More menu. A repository with no linked worktree shows no group row.
+- **Plugin Icon**: the plugin icon is the Git logo (Font Awesome `git-alt`), in white on the dark rounded square.
 
 ### Fixed
 - **Branch Chips in Light Mode**: in a light theme the branch and tag chips of the full-width Commit Graph tab show their names in a darker shade of their lane color, and the current branch, remote branch and tag chips in darker blue, violet and brown, so the names can be read on a light background. Both layouts, `Column` and `With message`, and the `+N` list. A dark theme looks as before.
