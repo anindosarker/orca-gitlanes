@@ -868,6 +868,50 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await tick()
   check(zh.d.querySelector('[data-act="graphCloseDetails"]')?.title === '关闭详情', 'with the UI language Chinese the close button title is 关闭详情')
   zh.w.close()
+
+  // Module 1.6.3 (D27): graph rows take the keyboard focus; Enter or Space opens the pane, the arrows move the focus.
+  const k = graphTab()
+  await k.open(graphStub)
+  await tick()
+  const kd = k.d
+  const rows = () => [...kd.querySelectorAll('.g-row')]
+  const row = (h) => rows().find((r) => r.dataset.hash === h)
+  const stops = () => rows().filter((r) => r.getAttribute('tabindex') === '0').map((r) => r.dataset.hash)
+  const key = async (name, el = kd.activeElement) => { el.dispatchEvent(new k.w.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })); await tick(); await tick() }
+  const shut = () => !kd.querySelector('.graph-inspector') && !kd.querySelector('.g-row.sel')
+  const infos = () => k.calls.filter(([n]) => n === 'scm.commitInfo').length
+  check(shut() && stops().length === 1 && stops()[0] === HASH && rows().slice(1).every((r) => r.getAttribute('tabindex') === '-1'),
+    'with the pane closed exactly one graph row is in the Tab order (the first row) and the other rows have tabindex -1')
+  check(row(HASH).getAttribute('role') === 'button' && row(HASH).getAttribute('aria-label') === 'Fix price', 'a graph row is a button whose accessible name is the commit subject')
+  check(/\.g-row:focus-visible \{[^}]*outline: 1px solid var\(--orca-ring/.test(kd.querySelector('style').textContent), 'a focused graph row shows the focus ring of the theme')
+  row(HASH).focus()
+  await key('ArrowDown')
+  check(kd.activeElement === row(H2) && shut() && infos() === 0 && stops().join() === H2, 'with the pane closed Arrow Down on a focused row moves the focus to the next row and selects no commit')
+  await key('ArrowUp')
+  check(kd.activeElement === row(HASH) && shut() && infos() === 0, 'with the pane closed Arrow Up moves the focus back and selects no commit')
+  await key('Enter')
+  await tick()
+  check(kd.querySelector('.g-row.sel')?.dataset.hash === HASH && kd.querySelector('.graph-inspector .subject')?.textContent === 'Fix price' && kd.activeElement === row(HASH),
+    'Enter on a focused row selects that commit, opens the pane and the row keeps the focus')
+  await key('ArrowDown')
+  await tick()
+  check(kd.querySelector('.g-row.sel')?.dataset.hash === H2 && kd.querySelector('.graph-inspector .subject')?.textContent === 'Add cart' && kd.activeElement === row(H2) && stops().join() === H2,
+    'with the pane open Arrow Down selects the next commit and that row has the focus')
+  await key('Escape')
+  check(shut() && kd.activeElement === row(H2) && stops().join() === H2, 'Escape on a focused row closes the pane and the row keeps the focus and its Tab stop')
+  await key(' ')
+  await tick()
+  check(kd.querySelector('.g-row.sel')?.dataset.hash === H2 && kd.querySelector('.graph-inspector .subject')?.textContent === 'Add cart' && kd.activeElement === row(H2),
+    'Space on a focused row selects that commit and opens the pane')
+  await key('Escape')
+  check(shut(), 'Escape closes the pane opened with Space')
+  await k.click('.g-row[data-hash="' + HASH + '"]')
+  await tick()
+  check(kd.querySelector('.g-row.sel')?.dataset.hash === HASH && kd.querySelector('.graph-inspector .subject')?.textContent === 'Fix price' && stops().join() === HASH,
+    'a click on a row still opens the pane with that commit and makes it the row in the Tab order')
+  await key('Escape', kd.body)
+  check(shut(), 'Escape still closes the pane after a click')
+  k.w.close()
 }
 
 // ---- GitLanes: Working-tree inline editing + auto-save (and read-only enforcement on staged/committed) ----
