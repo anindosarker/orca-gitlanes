@@ -94,25 +94,27 @@ root.width = W + 'px'
 root.height = H + 'px'
 document.body.style.cssText = `width:${W}px;height:${H}px`
 for (const [k, v] of Object.entries(CHROME)) root.setProperty('--' + k, v)
-// The demo GIF is a smaller window with the left sidebar closed, as Orca shows it: the traffic lights, then the tabs.
-root.setProperty('--left-w', gif ? '0px' : '208px')
-root.setProperty('--lead-w', gif ? '76px' : '208px')
-root.setProperty('--right-w', gif ? '300px' : '380px')
 
-// The stored values of the scene: the layout of branch and tag names, the width of their column, the active repo.
+// The stored values of the scene: the layout of branch and tag names, the width of their column, the height of the
+// lower part of the panel. `noLeft`: the left sidebar is closed, so the Commit Graph tab is wider (the two scenes with
+// the commit details pane, so its file names and the chips of the With message layout show whole).
 const SCENES = {
-  cover: { store: { graphRefLayout: 'column', graphRefWidth: 220 } },
-  'commit-graph': { store: { graphRefLayout: 'column', graphRefWidth: 120, diffMode: 'inline' } },
-  repositories: { store: { graphRefLayout: 'column', graphRefWidth: 220 } },
-  'with-message': { store: { graphRefLayout: 'message', graphRefWidth: 220, diffMode: 'inline' } },
-  demo: { store: { graphRefLayout: 'column', graphRefWidth: 150 } }
+  cover: { store: { graphRefLayout: 'column', graphRefWidth: 220, bottomHeight: 330 } },
+  'commit-graph': { noLeft: true, store: { graphRefLayout: 'column', graphRefWidth: 160, diffMode: 'inline', bottomHeight: 330 } },
+  repositories: { store: { graphRefLayout: 'column', graphRefWidth: 220, bottomHeight: 330 } },
+  'with-message': { noLeft: true, store: { graphRefLayout: 'message', graphRefWidth: 220, diffMode: 'inline', bottomHeight: 330 } },
+  demo: { noLeft: true, store: { graphRefLayout: 'column', graphRefWidth: 150, bottomHeight: 120 } }
 }
 const setup = SCENES[scene] || SCENES.cover
+// A window with the left sidebar closed, as Orca shows it: the traffic lights, then the tabs. The demo GIF is a smaller window.
+root.setProperty('--left-w', setup.noLeft ? '0px' : '208px')
+root.setProperty('--lead-w', setup.noLeft ? '76px' : '208px')
+root.setProperty('--right-w', gif ? '300px' : '380px')
 // The panel keeps a snapshot in localStorage; each render starts without one.
 try { localStorage.clear() } catch (e) { /* no storage: nothing to clear */ }
 const worker = GitLanesDemo.worker = GitLanesDemo.createWorker(D, {
   active: 'web',
-  store: { ...setup.store, ['active:' + D.WORKSPACE.id]: 'web', bottomHeight: gif ? 220 : 330, avatarPhotos: 'no' }
+  store: { ...setup.store, ['active:' + D.WORKSPACE.id]: 'web', avatarPhotos: 'no' }
 })
 
 const ICON = {
@@ -126,7 +128,7 @@ const ICON = {
 }
 document.body.insertAdjacentHTML('beforeend', `<div class="win">
   <div class="top">
-    <div class="lead"><b></b><b></b><b></b>${gif ? '' : `<span class="ws">acme</span>`}</div>
+    <div class="lead"><b></b><b></b><b></b>${setup.noLeft ? '' : `<span class="ws">acme</span>`}</div>
     <div class="tabs">
       <span class="tab">${ICON.term}Terminal</span>
       <span class="tab on">${ICON.branch}Commit Graph _ acme.gitlanes<span class="x">×</span></span>
@@ -134,7 +136,7 @@ document.body.insertAdjacentHTML('beforeend', `<div class="win">
     <div class="rtop"><span class="rtabs"><span>${ICON.files}</span><span>${ICON.search}</span><span class="on">${ICON.branch}</span><span>${ICON.check}</span></span><span class="name">GitLanes</span></div>
   </div>
   <div class="mid">
-    <div class="side${gif ? ' hidden' : ''}">
+    <div class="side${setup.noLeft ? ' hidden' : ''}">
       <div class="search">${ICON.search}Search worktrees<span style="margin-left:auto">${ICON.plus}</span></div>
       <div class="proj">${ICON.folder}acme<span class="n">1</span></div>
       <div class="card"><div class="t">main</div><div class="s">${ICON.branch}main<span class="dot"></span>4 changes</div></div>

@@ -21,9 +21,29 @@ export const REPOS = [
   { path: 'web', name: 'web' }
 ]
 
+// The branches and tags of web; api has its own (refsOf), so its graph looks different in the demo GIF.
 export const BRANCHES = ['main', 'feat/checkout', 'fix/login-redirect', 'release/2.4']
 export const REMOTE_BRANCHES = ['origin/main', 'origin/feat/checkout']
 export const TAGS = ['v2.4.0-rc.1', 'v2.3.0']
+const REFS = {
+  web: { branches: BRANCHES, remoteBranches: REMOTE_BRANCHES, tags: TAGS },
+  api: { branches: ['main', 'feat/order-cancel', 'perf/order-index'], remoteBranches: ['origin/main', 'origin/feat/order-cancel'], tags: ['v1.9.0', 'v1.8.0'] }
+}
+/** The local branches, the remote branches and the tags of a repo. */
+export function refsOf(repoPath) {
+  const repo = REPOS.find((r) => r.path === repoPath) || REPOS[0]
+  return REFS[repo.name] || REFS.web
+}
+
+/** The linked worktrees of a repo (the panel lists them under its Worktrees group, closed in every scene). */
+const LINKED_WORKTREES = {
+  web: [['web-checkout', 'feat/checkout', 3], ['web-login', 'fix/login-redirect', 0]],
+  api: [['api-cancel', 'feat/order-cancel', 1]]
+}
+export function linkedWorktrees(repoPath) {
+  const repo = REPOS.find((r) => r.path === repoPath) || REPOS[0]
+  return (LINKED_WORKTREES[repo.name] || []).map(([name, branch, changes]) => ({ name, branch, changes, path: `/work/acme.worktrees/${name}` }))
+}
 
 /* ---------- a seeded generator ---------- */
 function seeded(text) {
@@ -96,8 +116,88 @@ const BODIES = [
   'A small step towards the new checkout.',
   'Reviewed with the design team.'
 ]
-const FEATURE_NAMES = ['coupon-codes', 'saved-cards', 'order-history', 'address-book', 'gift-wrap', 'search-filters', 'size-guide',
-  'one-click-reorder', 'stock-alerts', 'store-pickup', 'promo-banner', 'review-photos', 'wishlist-share', 'returns-form']
+const FEATURE_NAMES = {
+  web: ['coupon-codes', 'saved-cards', 'order-history', 'address-book', 'gift-wrap', 'search-filters', 'size-guide',
+    'one-click-reorder', 'stock-alerts', 'store-pickup', 'promo-banner', 'review-photos', 'wishlist-share', 'returns-form'],
+  api: ['refund-flow', 'rate-limits', 'order-events', 'carrier-quotes', 'token-rotation', 'stock-sync', 'audit-log',
+    'bulk-export', 'webhook-retries', 'price-rules', 'tax-service', 'slow-queries'],
+  docs: ['api-reference', 'setup-guide', 'faq-update', 'search-index', 'dark-theme', 'release-notes'],
+  acme: ['ci-matrix', 'dev-scripts', 'compose-file', 'lint-config', 'node-upgrade', 'seed-data']
+}
+
+/*
+ * More subjects, built from a type, a scope and a thing of that scope, so no subject repeats down a history of 372
+ * commits. A history takes the hand-written subjects above first, then these, in a seeded order of their own.
+ */
+const GEN = {
+  web: {
+    things: {
+      cart: ['coupon field', 'line totals', 'item count badge', 'empty cart page', 'quantity stepper', 'cart drawer'],
+      checkout: ['address step', 'delivery options', 'order review', 'payment step', 'gift message', 'billing form'],
+      login: ['sign-in form', 'password reset link', 'session banner', 'two-factor prompt', 'sign-up link'],
+      search: ['filter chips', 'result count', 'sort menu', 'empty results page', 'search box'],
+      product: ['size picker', 'image gallery', 'stock note', 'price block', 'related items row'],
+      account: ['order list', 'address book', 'saved cards page', 'profile form', 'email settings'],
+      ui: ['header', 'footer links', 'toast', 'modal', 'date picker', 'tooltip']
+    },
+    forms: [['feat', 'show the {} on small screens'], ['feat', 'add a loading state to the {}'], ['fix', 'keep the {} in view on scroll'],
+      ['fix', 'stop the {} from jumping on load'], ['fix', 'give the {} a visible focus ring'], ['style', 'align the {} with the grid'],
+      ['refactor', 'move the {} into its own component'], ['test', 'cover the {} in the e2e suite'], ['perf', 'render the {} only when visible'],
+      ['fix', 'translate every string of the {}']]
+  },
+  api: {
+    things: {
+      orders: ['order total', 'cancel reason', 'order status', 'order note', 'line item', 'delivery address'],
+      auth: ['magic link', 'login attempt', 'session id', 'reset code'],
+      payments: ['refund request', 'payment intent', 'currency code', 'charge receipt', 'card brand'],
+      webhooks: ['event payload', 'delivery log', 'retry count', 'event type'],
+      shipping: ['carrier quote', 'parcel weight', 'tracking number', 'delivery window'],
+      catalog: ['product slug', 'stock count', 'price list', 'variant id'],
+      coupons: ['coupon code', 'discount rule', 'expiry date'],
+      admin: ['CSV export', 'user search', 'role list']
+    },
+    forms: [['feat', 'expose the {} in the admin API'], ['fix', 'validate the {} before saving'], ['fix', 'return 400 for a bad {}'],
+      ['feat', 'log the {} with the request id'], ['perf', 'cache the {} for a minute'], ['test', 'cover the {} with tests'],
+      ['refactor', 'move the {} into its own module'], ['docs', 'describe the {} in the schema'], ['feat', 'keep the {} in the audit log'],
+      ['fix', 'accept an empty {}']]
+  },
+  docs: {
+    things: {
+      guide: ['install page', 'first steps page', 'upgrade page', 'glossary', 'local setup page', 'migration page'],
+      api: ['orders page', 'auth page', 'errors table', 'webhooks page', 'rate limits page', 'pagination page', 'coupons page'],
+      site: ['sidebar', 'search box', 'footer', 'code blocks', 'home page', 'version switcher', '404 page'],
+      faq: ['shipping answers', 'returns answers', 'account answers', 'payment answers'],
+      deploy: ['staging page', 'rollback page', 'secrets page']
+    },
+    forms: [['docs', 'rewrite the {}'], ['fix', 'repair the links of the {}'], ['docs', 'add screenshots to the {}'], ['docs', 'shorten the {}'],
+      ['style', 'use one heading style in the {}'], ['fix', 'spell-check the {}'], ['docs', 'add a table of contents to the {}'],
+      ['docs', 'link the {} from the home page'], ['fix', 'update the code samples of the {}'], ['docs', 'translate the {} into German'],
+      ['fix', 'add alt text to the images of the {}'], ['docs', 'review the {} with support'], ['chore', 'move the {} into its own folder']]
+  },
+  acme: {
+    things: {
+      ci: ['test job', 'build cache', 'deploy job', 'lint job', 'release job', 'e2e job', 'nightly job'],
+      scripts: ['dev script', 'seed script', 'clean script', 'setup script', 'backup script', 'reset script'],
+      deps: ['lockfile', 'node version', 'pnpm version', 'TypeScript version', 'eslint version', 'Docker base image'],
+      repo: ['editor config', 'git hooks', 'compose file', 'env example', 'codeowners file', 'issue templates', 'PR template']
+    },
+    forms: [['chore', 'update the {}'], ['fix', 'fix the {} on Windows'], ['fix', 'fix the {} on Linux'], ['docs', 'explain the {}'],
+      ['refactor', 'simplify the {}'], ['chore', 'tidy the {}'], ['ci', 'check the {} in CI'], ['chore', 'review the {}'],
+      ['build', 'share the {} across packages'], ['fix', 'make the {} work offline'], ['chore', 'move the {} into tools'],
+      ['docs', 'add comments to the {}'], ['test', 'test the {} in CI']]
+  }
+}
+function generatedSubjects(key) {
+  const { things, forms } = GEN[key]
+  const all = []
+  for (const [scope, list] of Object.entries(things)) for (const thing of list) for (const [type, form] of forms) all.push(`${type}(${scope}): ${form.replace('{}', thing)}`)
+  const rnd = seeded('subjects/' + key)
+  for (let i = all.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1))
+    ;[all[i], all[j]] = [all[j], all[i]]
+  }
+  return all
+}
 
 const FILES = {
   web: ['src/cart/cart.ts', 'src/cart/summary.tsx', 'src/checkout/address-form.tsx', 'src/checkout/pay.tsx', 'src/login/redirect.ts',
@@ -112,19 +212,37 @@ const FILES = {
 const HISTORY_SIZE = 372
 const histories = new Map()
 
-/** The commits of a repo, newest first (children before parents), each with its labels. */
+/** The newest commits of web, oldest first: the subjects the cover and the screenshots show at the top of the graph. */
+const WEB_TOP = {
+  main1: 'fix(cart): round the tax per line, not per order', feat1: 'feat(checkout): split the form into three steps',
+  fix1: 'fix(login): keep the redirect target after a failed sign-in', feat2: 'feat(checkout): show the order summary beside each step',
+  main2: 'chore(deps): bump vite to 5.4.2', fix2: 'test(login): cover the redirect after a session timeout', feat3: 'feat(checkout): pay with a saved card',
+  i18n: 'feat(i18n): add German and Dutch strings for checkout', feat4: 'feat(checkout): remember the last shipping address',
+  featured: 'feat(cart): keep the coupon after a reload', fix3: 'fix(login): send the user back to the page they asked for',
+  feat5: 'test(cart): cover a coupon that expires during checkout'
+}
+
+/** The commits of a repo, newest first (children before parents), each with its labels. No subject repeats. */
 export function history(repoPath) {
   if (histories.has(repoPath)) return histories.get(repoPath)
   const repo = REPOS.find((r) => r.path === repoPath) || REPOS[0]
   const key = repo.name
   const rnd = seeded('acme/' + key)
-  const subjects = SUBJECTS[key]
   const byHash = new Map()
   const forward = []
+  // The subjects in the order a history takes them; those of the top of web are kept for it.
+  const reserved = new Set(key === 'web' ? Object.values(WEB_TOP) : [])
+  const queue = [...SUBJECTS[key], ...generatedSubjects(key)].filter((s, i, all) => !reserved.has(s) && all.indexOf(s) === i)
+  let subjectAt = 0
+  const nextSubject = () => {
+    if (subjectAt >= queue.length) throw new Error(`demo-data: not enough commit subjects for ${key}`)
+    return queue[subjectAt++]
+  }
+  // A commit made with AUTO gets its subject at the end, newest first, so the hand-written subjects are at the top.
+  const AUTO = null
+  const features = FEATURE_NAMES[key]
   // The time of the first commit: about 90 days before the clock; each commit is 2 to 9 hours after the one before.
   let t = Math.floor(NOW / 1000) - 92 * 86400
-  let subjectAt = 0
-  const nextSubject = () => subjects[subjectAt++ % subjects.length]
   const commit = (parents, subject, extra = {}) => {
     t += Math.floor((2 + rnd() * 5) * 3600) + 1037
     const author = pick(rnd, AUTHORS)
@@ -133,6 +251,7 @@ export function history(repoPath) {
     byHash.set(c.hash, c)
     return c.hash
   }
+  const label = (hash, ...labels) => byHash.get(hash).labels.push(...labels)
   let main = commit([], 'chore: initial commit')
   let pr = 180
   let feature = 0
@@ -142,47 +261,78 @@ export function history(repoPath) {
   while (forward.length < HISTORY_SIZE - tail) {
     const r = rnd()
     if (active.length === 0 ? r < 0.55 : r < 0.34) {
-      main = commit([main], nextSubject())
+      main = commit([main], AUTO)
     } else if (active.length < 2 && (active.length === 0 || r < 0.44)) {
-      active.push({ name: (rnd() < 0.7 ? 'feat/' : 'fix/') + FEATURE_NAMES[feature++ % FEATURE_NAMES.length], tip: main, count: 0 })
+      active.push({ name: (rnd() < 0.7 ? 'feat/' : 'fix/') + features[feature++ % features.length], tip: main, count: 0 })
     } else if (active.length) {
       const f = pick(rnd, active)
       if (f.count >= 2 && rnd() < 0.4) {
         main = commit([main, f.tip], `Merge pull request #${pr++} from acme/${f.name}`)
         active.splice(active.indexOf(f), 1)
       } else {
-        f.tip = commit([f.tip], nextSubject())
+        f.tip = commit([f.tip], AUTO)
         f.count++
       }
     }
   }
   for (const f of active) main = commit([main, f.tip], `Merge pull request #${pr++} from acme/${f.name}`)
-  // v2.3.0: the last merge of the random part.
-  const v23 = [...forward].reverse().find((c) => c.parents.length === 2) || forward[forward.length - 1]
-  v23.labels.push(['tag: v2.3.0', 'tag'])
-  // The top: feat/checkout and fix/login-redirect are open beside main; release/2.4 starts at the tip of main.
-  let fix = main
-  let feat = main
-  main = commit([main], key === 'web' ? 'fix(cart): round the tax per line, not per order' : nextSubject())
-  feat = commit([feat], key === 'web' ? 'feat(checkout): split the form into three steps' : nextSubject())
-  fix = commit([fix], key === 'web' ? 'fix(login): keep the redirect target after a failed sign-in' : nextSubject())
-  feat = commit([feat], key === 'web' ? 'feat(checkout): show the order summary beside each step' : nextSubject())
-  main = commit([main], key === 'web' ? 'chore(deps): bump vite to 5.4.2' : nextSubject())
-  fix = commit([fix], key === 'web' ? 'test(login): cover the redirect after a session timeout' : nextSubject())
-  feat = commit([feat], key === 'web' ? 'feat(checkout): pay with a saved card' : nextSubject())
-  main = commit([main, commit([main], key === 'web' ? 'feat(i18n): add German and Dutch strings for checkout' : nextSubject())], `Merge pull request #${pr++} from acme/feat/i18n-checkout`)
-  feat = commit([feat], key === 'web' ? 'feat(checkout): remember the last shipping address' : nextSubject())
-  byHash.get(feat).labels.push(['origin/feat/checkout', 'remote'])
-  const featured = commit([feat], key === 'web' ? 'feat(cart): keep the coupon after a reload' : nextSubject(), {
-    body: 'A coupon was lost when the page reloaded during checkout.\nThe cart now stores the code with the items and checks it again on load.',
-    featured: true
-  })
-  fix = commit([fix], key === 'web' ? 'fix(login): send the user back to the page they asked for' : nextSubject())
-  byHash.get(fix).labels.push(['fix/login-redirect', 'local'])
-  main = commit([main], 'chore(release): 2.4.0-rc.1')
-  byHash.get(main).labels.push(['HEAD -> main', 'head'], ['release/2.4', 'local'], ['origin/main', 'remote'], ['tag: v2.4.0-rc.1', 'tag'])
-  feat = commit([featured], key === 'web' ? 'test(cart): cover a coupon that expires during checkout' : nextSubject())
-  byHash.get(feat).labels.push(['feat/checkout', 'local'])
+  // The last merge of the random part carries the older tag.
+  const older = [...forward].reverse().find((c) => c.parents.length === 2) || forward[forward.length - 1]
+  older.labels.push([key === 'api' ? 'tag: v1.8.0' : 'tag: v2.3.0', 'tag'])
+  let featured = null
+  if (key === 'api') {
+    // api: feat/order-cancel runs long beside main and takes main in once; fix/token-rotation comes back with a merge;
+    // perf/order-index stays open; v1.9.0 is on main below its tip.
+    let feat = main
+    let perf = main
+    feat = commit([feat], AUTO)
+    main = commit([main], AUTO)
+    perf = commit([perf], AUTO)
+    let fix = main
+    feat = commit([feat], AUTO)
+    fix = commit([fix], AUTO)
+    fix = commit([fix], AUTO)
+    main = commit([main, fix], `Merge pull request #${pr++} from acme/fix/token-rotation`)
+    main = commit([main], 'chore(release): 1.9.0')
+    label(main, ['tag: v1.9.0', 'tag'])
+    perf = commit([perf], AUTO)
+    label(perf, ['perf/order-index', 'local'])
+    feat = commit([feat, main], "Merge branch 'main' into feat/order-cancel")
+    feat = commit([feat], AUTO)
+    label(feat, ['origin/feat/order-cancel', 'remote'])
+    main = commit([main], AUTO)
+    label(main, ['HEAD -> main', 'head'], ['origin/main', 'remote'])
+    feat = commit([feat], AUTO)
+    label(feat, ['feat/order-cancel', 'local'])
+  } else {
+    // web (and the repos no image shows): feat/checkout and fix/login-redirect are open beside main; release/2.4 starts
+    // at the tip of main.
+    const top = (name) => (key === 'web' ? WEB_TOP[name] : AUTO)
+    let fix = main
+    let feat = main
+    main = commit([main], top('main1'))
+    feat = commit([feat], top('feat1'))
+    fix = commit([fix], top('fix1'))
+    feat = commit([feat], top('feat2'))
+    main = commit([main], top('main2'))
+    fix = commit([fix], top('fix2'))
+    feat = commit([feat], top('feat3'))
+    main = commit([main, commit([main], top('i18n'))], `Merge pull request #${pr++} from acme/feat/i18n-checkout`)
+    feat = commit([feat], top('feat4'))
+    label(feat, ['origin/feat/checkout', 'remote'])
+    featured = commit([feat], top('featured'), {
+      body: key === 'web' ? 'A coupon was lost when the page reloaded during checkout.\nThe cart now stores the code with the items and checks it again on load.' : '',
+      featured: true
+    })
+    fix = commit([fix], top('fix3'))
+    label(fix, ['fix/login-redirect', 'local'])
+    main = commit([main], 'chore(release): 2.4.0-rc.1')
+    label(main, ['HEAD -> main', 'head'], ['release/2.4', 'local'], ['origin/main', 'remote'], ['tag: v2.4.0-rc.1', 'tag'])
+    feat = commit([featured], top('feat5'))
+    label(feat, ['feat/checkout', 'local'])
+  }
+  for (let i = forward.length - 1; i >= 0; i--) if (forward[i].subject === AUTO) forward[i].subject = nextSubject()
+  if (new Set(forward.map((c) => c.subject)).size !== forward.length) throw new Error(`demo-data: a commit subject of ${key} repeats`)
   // The newest commit is 1 hour 47 minutes before the clock: every time moves by the same amount.
   const shift = Math.floor(NOW / 1000) - 6433 - forward[forward.length - 1].timestamp
   for (const c of forward) c.timestamp += shift
@@ -280,14 +430,15 @@ export function layoutGraph(commits) {
 }
 
 /* ---------- the files of a commit ---------- */
+// Short paths, so the commit details pane shows each file name whole.
 const FEATURED_FILES = [
-  { path: 'src/cart/coupon.ts', status: 'M', added: 9, removed: 3 },
-  { path: 'src/cart/storage.ts', status: 'A', added: 14, removed: 0 },
-  { path: 'src/cart/coupon.test.ts', status: 'M', added: 11, removed: 1 }
+  { path: 'cart/coupon.ts', status: 'M', added: 9, removed: 3 },
+  { path: 'cart/storage.ts', status: 'A', added: 14, removed: 0 },
+  { path: 'cart/coupon.test.ts', status: 'M', added: 11, removed: 1 }
 ]
 const FEATURED_DIFFS = {
-  'src/cart/coupon.ts': [
-    'diff --git a/src/cart/coupon.ts b/src/cart/coupon.ts', 'index 3f2a9c1..8be04d7 100644', '--- a/src/cart/coupon.ts', '+++ b/src/cart/coupon.ts',
+  'cart/coupon.ts': [
+    'diff --git a/cart/coupon.ts b/cart/coupon.ts', 'index 3f2a9c1..8be04d7 100644', '--- a/cart/coupon.ts', '+++ b/cart/coupon.ts',
     '@@ -1,16 +1,22 @@',
     " import { Cart, Coupon } from './types'",
     " import { fetchCoupon } from '../api/coupons'",
@@ -314,8 +465,8 @@ const FEATURED_DIFFS = {
     '   return { ...cart, coupon: null }',
     ' }'
   ].join('\n') + '\n',
-  'src/cart/storage.ts': [
-    'diff --git a/src/cart/storage.ts b/src/cart/storage.ts', 'new file mode 100644', 'index 0000000..51c7e2a', '--- /dev/null', '+++ b/src/cart/storage.ts',
+  'cart/storage.ts': [
+    'diff --git a/cart/storage.ts b/cart/storage.ts', 'new file mode 100644', 'index 0000000..51c7e2a', '--- /dev/null', '+++ b/cart/storage.ts',
     '@@ -0,0 +1,14 @@',
     "+import { Cart, emptyCart } from './types'",
     '+',
@@ -332,8 +483,8 @@ const FEATURED_DIFFS = {
     '+}',
     '+'
   ].join('\n') + '\n',
-  'src/cart/coupon.test.ts': [
-    'diff --git a/src/cart/coupon.test.ts b/src/cart/coupon.test.ts', 'index 77d0e1b..c3a9f52 100644', '--- a/src/cart/coupon.test.ts', '+++ b/src/cart/coupon.test.ts',
+  'cart/coupon.test.ts': [
+    'diff --git a/cart/coupon.test.ts b/cart/coupon.test.ts', 'index 77d0e1b..c3a9f52 100644', '--- a/cart/coupon.test.ts', '+++ b/cart/coupon.test.ts',
     '@@ -20,6 +20,16 @@ describe(\'applyCoupon\', () => {',
     "   it('ignores an unknown code', async () => {",
     "     expect(await applyCoupon(cart, 'NOPE')).toBe(cart)",
