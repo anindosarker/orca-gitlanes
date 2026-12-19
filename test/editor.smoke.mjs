@@ -1995,5 +1995,100 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   t.w.close()
 }
 
+// ---- GitLanes: the Refs filter shows its pick (task 16) and lists unmerged refs first (D30) ----
+{
+  const hx = (i) => i.toString(16).padStart(40, '0')
+  const cm = (i, ref) => ({ hash: hx(i + 1), short: hx(i + 1).slice(-7), author: 'Ada', date: '1 hour ago', refs: ref ? [ref] : [], parents: [hx(i + 2)], subject: 'Commit ' + i })
+  const ALL = Array.from({ length: 130 }, (_, i) => cm(i, i === 0 ? 'HEAD -> main' : ''))
+  // The commits of one ref: a branch the current branch does not hold has commits of its own.
+  const OF = { 'v0.1.x/topic': [cm(500, 'v0.1.x/topic'), cm(501), ...ALL.slice(40, 52)], 'old-fix': ALL.slice(5, 60), 'origin/side': [cm(600, 'origin/side')] }
+  // As in tint: scm.branches lists newest first, so merged branches come before the current one.
+  const BRANCHES = [{ name: 'no-flash', current: false }, { name: 'main', current: true }, { name: 'v0.1.x/topic', current: false }, { name: 'old-fix', current: false }, { name: 'wip', current: false }]
+  const refTab = (merged = true) => mount({
+    store: { graphRefLayout: 'column' },
+    extra: {
+      'scm.activeRepo': () => ({ workspaceId: 'w1', active: '', id: 'w1', repos: [{ id: 'w1', path: '', name: 'demo', isRoot: true }], truncated: false }),
+      'scm.branches': () => ({ branches: BRANCHES }),
+      'scm.refs': () => ({
+        remotes: ['origin'], remoteBranches: ['origin/side', 'origin/main'], tags: ['v1.0.0'],
+        ...(merged ? { merged: { branches: ['no-flash', 'main', 'old-fix'], remoteBranches: ['origin/main'] } } : {})
+      }),
+      'scm.log': (i) => {
+        const src = i.refs ? [...new Map(i.refs.flatMap((r) => OF[r] || []).map((c) => [c.hash, c])).values()] : ALL
+        const commits = src.slice(i.skip || 0, (i.skip || 0) + i.limit)
+        return { commits, graph: commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 })) }
+      }
+    }
+  })
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
+  let t = refTab()
+  const d = t.d
+  const logs = () => t.calls.filter(([c]) => c === 'scm.log')
+  const head = () => d.querySelector('.graph-list .g-count')?.textContent
+  const shown = () => [...d.querySelectorAll('.g-row')].map((r) => r.dataset.hash)
+  const pop = () => d.getElementById('graphRefPop')
+  const btn = () => d.querySelector('[data-act="graphRefToggle"]')
+  const list = () => [...pop().children].filter((x) => x.matches('.rp-sec, label')).map((x) => x.matches('.rp-sec') ? '#' + x.textContent : x.textContent + (x.classList.contains('rp-merged') ? '~' : ''))
+  const pick = async (name, on = true) => {
+    const cb = pop()?.querySelector(`input[data-graph-ref="${name}"]`)
+    if (!cb) { errors.push('missing ref ' + name); return }
+    cb.focus(); cb.checked = on; cb.dispatchEvent(new t.w.Event('change', { bubbles: true })); await settle()
+  }
+  await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })); await settle()
+  check(head() === 'All branches · 120+ commits' && btn()?.getAttribute('aria-expanded') === 'false', 'the refs tab opens on All branches: ' + head())
+
+  // D30: the current branch at the top, then the unmerged refs, then the dimmed merged group, then the tags.
+  await t.click('[data-act="graphRefToggle"]'); await settle()
+  check(pop() && btn().getAttribute('aria-expanded') === 'true', 'a click on Refs opens the Refs list')
+  check(list().join('|') === '#Local Branches|main|v0.1.x/topic|wip|#Remote Branches|origin/side|#Merged into main|no-flash~|old-fix~|origin/main~|#Tags|v1.0.0',
+    'the Refs list shows the current branch, then the unmerged refs, then a dimmed Merged into main group, then the tags: ' + list().join('|'))
+  const rule = [...d.styleSheets].flatMap((s) => [...s.cssRules]).find((r) => r.selectorText === '.ref-pop label.rp-merged')
+  check(rule && Number(rule.style.opacity) < 1, 'a merged ref row is dimmed: ' + (rule && rule.cssText))
+
+  // A pick sends scm.log with that ref, shows only its commits, names the filter, and the list keeps its scroll.
+  pop().scrollTop = 120
+  let n = logs().length
+  await pick('v0.1.x/topic')
+  check(logs().length === n + 1 && JSON.stringify(logs().at(-1)[1].refs) === '["v0.1.x/topic"]' && logs().at(-1)[1].all === false && logs().at(-1)[1].skip === 0,
+    'a pick of v0.1.x/topic sends scm.log with refs ["v0.1.x/topic"] from the top: ' + JSON.stringify(logs().at(-1)?.[1]))
+  check(shown().join() === OF['v0.1.x/topic'].map((c) => c.hash).join() && head() === '1 ref · 14 commits', 'the list shows the 14 commits of the picked ref and its header says 1 ref · 14 commits: ' + head())
+  check(btn().textContent === 'Refs (1)' && btn().classList.contains('primary') && !d.querySelector('[data-act="graphScope"].on'), 'the Refs button says Refs (1) and the scope buttons are off')
+  check(pop() && pop().scrollTop === 120 && d.activeElement?.dataset?.graphRef === 'v0.1.x/topic' && pop().querySelector('input[data-graph-ref="v0.1.x/topic"]').checked,
+    'the Refs list stays open at its scroll place with the pick checked and focused: ' + pop()?.scrollTop)
+
+  // A merged ref can still be picked: two refs, their commits, the header names both.
+  await pick('old-fix')
+  check(JSON.stringify(logs().at(-1)[1].refs) === '["v0.1.x/topic","old-fix"]' && head() === '2 refs · 57 commits' && btn().textContent === 'Refs (2)' && pop().scrollTop === 120,
+    'a pick of the merged old-fix adds it: 2 refs · 57 commits, Refs (2): ' + head())
+
+  // Escape closes the list and keeps the filter; the focus goes back to the Refs button.
+  d.activeElement.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle()
+  check(!pop() && btn().getAttribute('aria-expanded') === 'false' && d.activeElement === btn() && head() === '2 refs · 57 commits', 'Escape closes the Refs list, keeps the filter and focuses the Refs button')
+
+  // A click outside closes the list; a click inside does not.
+  await t.click('[data-act="graphRefToggle"]'); await settle()
+  pop().querySelector('label').dispatchEvent(new t.w.MouseEvent('mousedown', { bubbles: true }))
+  check(!!pop(), 'a mousedown inside the Refs list keeps it open')
+  d.querySelector('.graph-pane').dispatchEvent(new t.w.MouseEvent('mousedown', { bubbles: true })); await settle()
+  check(!pop() && btn().getAttribute('aria-expanded') === 'false', 'a mousedown on the list of commits closes the Refs list')
+
+  // Clear filter goes back to the scope.
+  await t.click('[data-act="graphRefToggle"]'); await settle()
+  n = logs().length
+  await t.click('[data-act="graphClearRefs"]'); await settle()
+  check(logs().length === n + 1 && !logs().at(-1)[1].refs && logs().at(-1)[1].all === true && shown().length === 120 && head() === 'All branches · 120+ commits' && btn().textContent === 'Refs',
+    'Clear filter goes back to All branches: ' + head())
+  t.w.close()
+
+  // An older worker that sends no merged field: one group, as before.
+  t = refTab(false)
+  await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })); await settle()
+  await t.click('[data-act="graphRefToggle"]'); await settle()
+  const plain = [...t.d.getElementById('graphRefPop').querySelectorAll('.rp-sec, label')].map((x) => x.textContent).join('|')
+  check(plain === 'Local Branches|main|no-flash|v0.1.x/topic|old-fix|wip|Remote Branches|origin/side|origin/main|Tags|v1.0.0' && !t.d.querySelector('.rp-merged'),
+    'with no merged field the Refs list has no merged group: ' + plain)
+  t.w.close()
+}
+
 console.log(errors.length ? errors.join('\n') : 'editor smoke OK')
 process.exit(errors.length ? 1 : 0)
