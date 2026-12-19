@@ -1913,5 +1913,87 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   t.w.close()
 }
 
+// ---- GitLanes: the All branches and Current branch switch shows its mode and count (D29) ----
+{
+  // As in tint: the commits of Current branch are the first rows of All branches; the others come after them.
+  const hx = (i) => i.toString(16).padStart(40, '0')
+  const cm = (i) => ({ hash: hx(i + 1), short: hx(i + 1).slice(-7), author: 'Ada', date: '1 hour ago', refs: i === 0 ? ['HEAD -> main'] : [], parents: [hx(i + 2)], subject: 'Commit ' + i })
+  const ALL = Array.from({ length: 130 }, (_, i) => cm(i))
+  const CUR = ALL.slice(0, 3)
+  const gate = { hold: null }
+  const scopeTab = (lang) => mount({
+    lang, store: { graphRefLayout: 'column' },
+    extra: {
+      'scm.activeRepo': () => ({ workspaceId: 'w1', active: '', id: 'w1', repos: [{ id: 'w1', path: '', name: 'demo', isRoot: true }], truncated: false }),
+      'scm.log': async (i) => {
+        // A held reply of All branches comes only when the test lets it go.
+        if (i.all && gate.hold) await gate.hold
+        const src = i.all ? ALL : CUR
+        const commits = src.slice(i.skip || 0, (i.skip || 0) + i.limit)
+        return { commits, graph: commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 })) }
+      }
+    }
+  })
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
+  let t = scopeTab()
+  const d = t.d
+  const logs = () => t.calls.filter(([c]) => c === 'scm.log')
+  const on = () => [...d.querySelectorAll('[data-act="graphScope"]')].filter((b) => b.classList.contains('on')).map((b) => b.dataset.all).join()
+  const pressed = () => [...d.querySelectorAll('[data-act="graphScope"]')].map((b) => b.getAttribute('aria-pressed')).join()
+  const head = () => d.querySelector('.graph-list .g-count')?.textContent
+  const rows = () => d.querySelectorAll('.g-row').length
+  await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })); await settle()
+  check(logs().at(-1)?.[1].all === true && rows() === 120 && on() === '1' && pressed() === 'true,false', 'the tab opens on All branches with 120 rows: ' + rows() + ' ' + on())
+  check(head() === 'All branches · 120+ commits', 'the list header says All branches and 120+ commits while more can load: ' + head())
+  check(d.querySelector('.graph-list')?.firstElementChild?.classList.contains('g-count') && d.querySelector('.g-count + .g-head'), 'the header line is the first line of the list, over the header row of the Column layout')
+
+  // A click on Current branch sends all: false and shows its reply.
+  let n = logs().length
+  await t.click('[data-act="graphScope"][data-all="0"]'); await settle()
+  check(logs().length === n + 1 && logs().at(-1)[1].all === false && logs().at(-1)[1].skip === 0, 'a click on Current branch sends scm.log with all: false from the top')
+  check(rows() === 3 && d.querySelector('.g-row')?.dataset.hash === CUR[0].hash && on() === '0' && pressed() === 'false,true', 'Current branch shows its 3 commits and is the highlighted button: ' + rows() + ' ' + on())
+  check(head() === 'Current branch · 3 commits', 'the list header says Current branch and 3 commits: ' + head())
+
+  // A click on All branches sends all: true and shows its reply again.
+  n = logs().length
+  await t.click('[data-act="graphScope"][data-all="1"]'); await settle()
+  check(logs().length === n + 1 && logs().at(-1)[1].all === true, 'a click on All branches sends scm.log with all: true')
+  check(rows() === 120 && on() === '1' && head() === 'All branches · 120+ commits', 'All branches shows its 120 rows again, highlighted, with its header: ' + rows() + ' ' + head())
+
+  // The active button is filled blue with white text; the other stays plain.
+  const rule = [...d.styleSheets].flatMap((s) => [...s.cssRules]).find((r) => r.selectorText === '.seg.g-scope button.on')
+  const hexOrRgb = (v, hex, rgb) => [hex, rgb].includes(String(v || '').toLowerCase())
+  check(rule && hexOrRgb(rule.style.background, '#3b82f6', 'rgb(59, 130, 246)') && hexOrRgb(rule.style.color, '#fff', 'rgb(255, 255, 255)'), 'the active scope button is filled #3b82f6 with white text: ' + (rule && rule.cssText))
+  check(/@media \(prefers-color-scheme: light\) \{ \.seg\.g-scope button\.on \{ background: #2563eb; \} \}/.test(html), 'in a light theme the active scope button is filled #2563eb, as the current branch chip')
+  check(d.querySelector('[data-act="graphScope"][data-all="1"]')?.closest('.seg.g-scope') && !d.querySelector('[data-act="graphScope"][data-all="0"]').classList.contains('on'), 'the other scope button stays plain')
+
+  // A slow reply of an older load does not replace the newer list.
+  await t.click('[data-act="graphScope"][data-all="0"]'); await settle()
+  let release
+  gate.hold = new Promise((r) => { release = r })
+  await t.click('[data-act="graphScope"][data-all="1"]'); await settle()
+  check(on() === '1' && rows() === 3 && head() === 'Current branch · 3 commits', 'while the reply of All branches is on its way, the button follows the click and the header still names the list on screen: ' + head())
+  await t.click('[data-act="graphScope"][data-all="0"]'); await settle()
+  release(); gate.hold = null; await settle()
+  check(rows() === 3 && on() === '0' && head() === 'Current branch · 3 commits' && !d.querySelector('.g-loading'), 'the late reply of the older All branches load does not replace the newer Current branch list: ' + rows() + ' ' + head())
+  t.w.close()
+
+  // The header in Chinese, and in the With message layout.
+  t = scopeTab('zh-CN')
+  await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: false })); await settle()
+  check(t.d.querySelector('.g-count')?.textContent === '当前分支 · 3 个提交', 'the header in Chinese: ' + t.d.querySelector('.g-count')?.textContent)
+  t.w.close()
+  t = mount({
+    store: { graphRefLayout: 'message' },
+    extra: {
+      'scm.activeRepo': () => ({ workspaceId: 'w1', active: '', id: 'w1', repos: [{ id: 'w1', path: '', name: 'demo', isRoot: true }], truncated: false }),
+      'scm.log': (i) => { const commits = CUR.slice(0, 1); return { commits, graph: [{ lane: 0, color: 0, top: [], bottom: [], width: 1 }] } }
+    }
+  })
+  await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: false })); await settle()
+  check(t.d.querySelector('.g-count')?.textContent === 'Current branch · 1 commit' && !t.d.querySelector('.g-head'), 'the With message layout has the header line too, with 1 commit: ' + t.d.querySelector('.g-count')?.textContent)
+  t.w.close()
+}
+
 console.log(errors.length ? errors.join('\n') : 'editor smoke OK')
 process.exit(errors.length ? 1 : 0)

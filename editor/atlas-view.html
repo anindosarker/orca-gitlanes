@@ -265,6 +265,9 @@
   .chip { border-radius: 9999px; padding: 1px 9px; }
   .seg { border-radius: var(--r-md); border-color: var(--orca-input); } .seg button { padding: 3px 12px; }
   .seg button.on { background: var(--orca-muted); }
+  /* D29: the active branch scope is filled in the blue of the current branch chip (D26), with white text. */
+  .seg.g-scope button.on { background: #3b82f6; color: #fff; }
+  @media (prefers-color-scheme: light) { .seg.g-scope button.on { background: #2563eb; } }
   .props { margin-top: 14px; }
   .tabs { padding: 0 20px; margin-top: 4px; }
   .tabs button { padding: 10px 14px; font-weight: 500; }
@@ -380,6 +383,10 @@
   /* The Column layout (D12): the cells graph, Branches / Tags and message start at the same place in every row. */
   .g-head { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; height: 24px; flex: none; font-size: 11px; font-weight: 600;
             color: var(--dim); border-bottom: 1px solid var(--line); user-select: none; }
+  /* D29: the line over the list says the branch scope and the count of the commits it holds. */
+  .g-count { flex: none; padding: 3px 12px 3px 8px; font-size: 11px; color: var(--dim); border-bottom: 1px solid var(--line);
+             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+  .g-count .g-count-mode { color: var(--orca-foreground); font-weight: 600; }
   .g-hc { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .g-hc.g-hmsg { flex: 1; min-width: 0; }
   .g-hrefs { position: relative; overflow: visible; }
@@ -485,6 +492,8 @@ const freshAtlas = () => ({
   graphCommits: [], graphLanes: [], graphAll: true, graphQuery: '', graphLimit: 120, graphHasMore: false,
   // A load that shows another list starts at the top: while this is true, a render puts the list at its top.
   graphToTop: false,
+  // What the list on screen was read for (D29): `{ query, refs, all }` of the load that gave it, or null.
+  graphListScope: null,
   graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphPrompt: null,
   // The hash of the row whose list of every label is open (its "+N" chip), or null.
   graphLabelsOpen: null,
@@ -516,7 +525,7 @@ const I18N_ZH = {
   'Earlier change': '上一处修改', 'Open Commit Diff': '打开提交 Diff', 'Copy SHA': '复制 SHA', 'SHA copied.': '已复制 SHA。',
   'Filter lines or author…': '按代码或作者筛选…', 'Blame here': '查看此处 Blame', 'Open Commit': '打开提交',
   'No commits found for this file.': '未找到该文件的提交历史。', 'Loading…': '加载中…', 'Loading diff…': '正在加载差异…',
-  'Commit Graph': '提交图谱', 'All branches': '全部分支', 'Current branch': '当前分支', 'Refs': '分支筛选',
+  'Commit Graph': '提交图谱', 'All branches': '全部分支', 'Current branch': '当前分支', 'Search results': '搜索结果', 'Refs': '分支筛选',
   'Clear filter': '清除筛选', 'Local Branches': '本地分支', 'Remote Branches': '远程分支', 'Tags': '标签',
   'Search commits (message, @author, file:, change:, #sha)…': '搜索提交（消息、@作者、file:、change:、#sha）…',
   'Refresh': '刷新', 'Load more commits': '加载更多提交', 'Loading commits…': '正在加载提交…', 'No Git repository in this folder.': '此文件夹中没有 Git 仓库。', 'Select a commit to inspect details and files.': '点击左侧任意提交查看详情与变更文件。',
@@ -1752,6 +1761,23 @@ function graphHeadHTML(graphW) {
     `<span class="g-resize" role="separator" aria-orientation="vertical" aria-valuenow="${state.graphRefWidth}" aria-valuemin="${GRAPH_REF_MIN}" aria-valuemax="${GRAPH_REF_MAX}" title="${esc(tr('Drag to resize, double-click to reset'))}"></span></span>` +
     `<span class="g-hc g-hmsg">${esc(tr('Message'))}</span></div>`
 }
+/** What a load of the list reads: the search, else the picked refs, else the branch scope. */
+function graphScopeNow() {
+  return { query: state.graphQuery.trim(), refs: state.graphSelectedRefs.length, all: state.graphAll }
+}
+/** The line over the list (D29): what the rows on screen were read for and their count, with `+` while more can load.
+ *  It names the list on screen, so while a new load runs it still names the old list. */
+function graphCountHTML() {
+  const sc = state.graphListScope || graphScopeNow()
+  const zh = state.lang === 'zh'
+  const n = state.graphCommits.length
+  const more = state.graphHasMore ? '+' : ''
+  const mode = sc.query ? tr('Search results')
+    : sc.refs ? (zh ? `${sc.refs} 个分支筛选` : `${sc.refs} ref${sc.refs === 1 ? '' : 's'}`)
+    : tr(sc.all ? 'All branches' : 'Current branch')
+  const count = zh ? `${n}${more} 个提交` : `${n}${more} commit${n === 1 && !more ? '' : 's'}`
+  return `<div class="g-count" role="status"><span class="g-count-mode">${esc(mode)}</span> · ${esc(count)}</div>`
+}
 /** The open list of every label of one row; afterGraphRender puts it under the chip. */
 function graphLabelsListHTML() {
   const idx = state.graphLabelsOpen ? state.graphCommits.findIndex((x) => x.hash === state.graphLabelsOpen) : -1
@@ -1833,8 +1859,8 @@ function graphPageHTML() {
   let h = `<div class="graph-shell">${graphRepoListHTML()}${graphLabelsListHTML()}<div class="atlas-bar">` +
     `<span class="path-title">${esc(tr('Commit Graph'))}${repoHTML}</span>` +
     `<input class="search" id="graphQuery" style="width:260px" value="${esc(state.graphQuery)}" placeholder="${esc(tr('Search commits (message, @author, file:, change:, #sha)…'))}" />` +
-    `<span class="seg"><button data-act="graphScope" data-all="1" class="${!refCnt && state.graphAll ? 'on' : ''}">${esc(tr('All branches'))}</button>` +
-    `<button data-act="graphScope" data-all="0" class="${!refCnt && !state.graphAll ? 'on' : ''}">${esc(tr('Current branch'))}</button></span>` +
+    `<span class="seg g-scope"><button data-act="graphScope" data-all="1" class="${!refCnt && state.graphAll ? 'on' : ''}" aria-pressed="${!refCnt && state.graphAll}">${esc(tr('All branches'))}</button>` +
+    `<button data-act="graphScope" data-all="0" class="${!refCnt && !state.graphAll ? 'on' : ''}" aria-pressed="${!refCnt && !state.graphAll}">${esc(tr('Current branch'))}</button></span>` +
     `<span class="ref-pop-wrap"><button class="btn${refCnt ? ' primary' : ''}" data-act="graphRefToggle">${esc(tr('Refs'))}${refCnt ? ` (${refCnt})` : ''}</button>${graphRefsPopoverHTML()}</span>` +
     `<span class="seg" title="${esc(tr('Branch and tag names'))}"><button data-act="graphRefLayout" data-layout="column" class="${column ? 'on' : ''}">${esc(tr('Column'))}</button>` +
     `<button data-act="graphRefLayout" data-layout="message" class="${column ? '' : 'on'}">${esc(tr('With message'))}</button></span>` +
@@ -1843,7 +1869,7 @@ function graphPageHTML() {
     `<span class="seg"><button data-mode="split" class="${state.mode === 'split' ? 'on' : ''}">${esc(tr('Split'))}</button>` +
     `<button data-mode="inline" class="${state.mode === 'inline' ? 'on' : ''}">${esc(tr('Inline'))}</button></span>` +
     `</div><div class="graph-split${showDetails ? '' : ' details-closed'}"><div class="graph-list${listCls}"${listAttr}>` +
-    (column && state.graphCommits.length ? graphHeadHTML(graphW) : '') + `<div class="graph-pane">`
+    (state.graphCommits.length ? graphCountHTML() : '') + (column && state.graphCommits.length ? graphHeadHTML(graphW) : '') + `<div class="graph-pane">`
 
   if (state.graphLoading && !state.graphCommits.length) {
     h += `<div class="note">${esc(tr('Loading…'))}</div>`
@@ -2468,6 +2494,7 @@ async function loadGraphData(token, more) {
   // A folder with no Git repo has no graph to read: the tab only says so.
   if (graphNoRepo()) { state.graphLoading = false; render(); return }
   const seq = ++graphLoadSeq
+  const scope = graphScopeNow()
   state.graphLoading = true
   state.graphLabelsOpen = null
   render()
@@ -2489,6 +2516,7 @@ async function loadGraphData(token, more) {
       full = page.full && list.commits.length > before
     }
     state.graphCommits = list.commits
+    state.graphListScope = scope
     state.graphLanes = searching ? [] : list.lanes
     if (list.worktrees) state.graphWorktrees = list.worktrees
     state.graphHasMore = full
