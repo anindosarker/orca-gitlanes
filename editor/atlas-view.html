@@ -397,6 +397,8 @@
   .g-row { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; height: 28px; cursor: pointer; font-size: 12px; }
   .g-row:hover { background: var(--hover); }
   .g-row.sel { background: color-mix(in srgb, var(--orca-primary, #3794ff) 16%, transparent); }
+  .g-row:focus { outline: none; }
+  .g-row:focus-visible { outline: 1px solid var(--orca-ring, #3794ff); outline-offset: -1px; border-radius: 0; }
   .g-row .g-lane { flex: none; height: 28px; display: block; }
   /* A narrow list (D18): the page sets --g-msg-min, the room it keeps for the message, and hides the hash, then the author. */
   .g-row .g-sub { flex: 1; min-width: var(--g-msg-min, 0px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -490,6 +492,8 @@ const freshAtlas = () => ({
   graphWorktrees: [],
   // The commit details pane is closed: no commit is selected until a click on a row. A tab opens with it closed (D27).
   graphDetailsClosed: true,
+  // The commit of the graph row that had the keyboard focus last: with no selected commit it is the row in the Tab order.
+  graphFocusHash: null,
   // The repo the Commit Graph tab shows: the active repo of its workspace (`scm.activeRepo`), which it follows.
   graphRepo: null, graphRepoId: null, graphRepoOpen: false, graphRepoFocus: 0,
   graphSelected: null, graphInfo: null, graphFiles: [], graphFilePath: null, graphFileDiff: null, graphLoading: false,
@@ -1843,13 +1847,15 @@ function graphPageHTML() {
   } else if (!state.graphCommits.length) {
     h += `<div class="note">${esc(tr('No commits match this query.'))}</div>`
   } else {
+    const stop = graphTabStopHash()
     state.graphCommits.forEach((c, idx) => {
       const sel = state.graphSelected === c.hash ? 'sel' : ''
       const lane = state.graphLanes[idx] ? graphLaneSVG(state.graphLanes[idx]) : ''
       const cells = column
         ? `<span class="g-cell-graph" style="width:${graphW}px">${lane}</span><span class="g-cell-refs" style="width:${fit.ref}px">${graphRowChipsHTML(c, idx)}</span>`
         : `${lane}${graphRowLabelsHTML(c, idx)}`
-      h += `<div class="g-row ${sel}" data-act="graphSelect" data-hash="${esc(c.hash)}" data-subject="${esc(c.subject || '')}" data-parent="${esc((c.parents && c.parents[0]) || '')}">` +
+      // One row is in the Tab order (roving tabindex); a screen reader reads the subject of a focused row.
+      h += `<div class="g-row ${sel}" tabindex="${c.hash === stop ? 0 : -1}" role="button" aria-label="${esc(c.subject || c.short)}"${sel ? ' aria-current="true"' : ''} data-act="graphSelect" data-hash="${esc(c.hash)}" data-subject="${esc(c.subject || '')}" data-parent="${esc((c.parents && c.parents[0]) || '')}">` +
         cells +
         `<span class="g-sub" title="${esc(c.message || c.subject)}" data-tip-interactive="1">${esc(c.subject)}</span>` +
         `<span class="g-author">${esc(c.author)}</span>` +
@@ -1988,10 +1994,13 @@ function render() {
   if (kind === 'graph') {
     const el = document.activeElement
     const hadFocus = !!(el && (el.id === 'graphRepoPick' || (el.closest && el.closest('#graphRepoList'))))
+    const rowFocus = !!(el && el.classList && el.classList.contains('g-row'))
     const place = readGraphPlace()
     app.innerHTML = graphPageHTML()
     keepGraphPlace(place)
     afterGraphRender(hadFocus)
+    // The new list replaces the focused row: the row of the same commit takes the focus again.
+    if (rowFocus) graphRowEl(state.graphFocusHash)?.focus({ preventScroll: true })
     const pane = document.querySelector('.graph-pane')
     if (graphResizeObs) { graphResizeObs.disconnect(); if (pane) graphResizeObs.observe(pane) }
     measureGraphList()
@@ -2535,6 +2544,32 @@ async function loadFhCompare(token) {
     if (token === state.token) { state.fhCompareDiff = { error: errText(e) }; render() }
   }
 }
+
+/** The commit whose row is in the Tab order: the selected commit, else the row focused last, else the first row. */
+function graphTabStopHash() {
+  const has = (h) => !!h && state.graphCommits.some((c) => c.hash === h)
+  if (has(state.graphSelected)) return state.graphSelected
+  if (has(state.graphFocusHash)) return state.graphFocusHash
+  return state.graphCommits.length ? state.graphCommits[0].hash : null
+}
+function graphRowEl(hash) {
+  return hash ? [...document.querySelectorAll('.graph-pane .g-row')].find((r) => r.dataset.hash === hash) || null : null
+}
+/** Moves the keyboard focus to the row of `hash`, makes it the one row in the Tab order and scrolls it into view. */
+function focusGraphRow(hash) {
+  const row = graphRowEl(hash)
+  if (!row) return
+  state.graphFocusHash = hash
+  document.querySelectorAll('.graph-pane .g-row[tabindex="0"]').forEach((r) => { if (r !== row) r.tabIndex = -1 })
+  row.tabIndex = 0
+  row.focus({ preventScroll: true })
+  row.scrollIntoView({ block: 'nearest' })
+}
+// The row that takes the focus (Tab, a click) is the one a render gives the focus back to.
+document.addEventListener('focusin', (e) => {
+  const row = e.target && e.target.classList && e.target.classList.contains('g-row') ? e.target : null
+  if (row && row.dataset.hash) state.graphFocusHash = row.dataset.hash
+})
 
 /** Closes the commit details pane: no commit is selected and an open name prompt is cancelled. */
 function closeGraphDetails() {
@@ -3418,13 +3453,25 @@ document.addEventListener('keydown', async (e) => {
   } else if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.target?.closest?.('input,textarea,[contenteditable]')) {
     const btn = document.querySelector(`[data-act="navChange"][data-dir="${e.key === 'ArrowDown' ? '1' : '-1'}"]`)
     if (btn) { e.preventDefault(); btn.click() }
+  } else if (state.stub && state.stub.kind === 'graph' && (e.key === 'Enter' || e.key === ' ') && e.target?.classList?.contains('g-row') && e.target.dataset.hash) {
+    // Enter or Space on a focused row does what a click does: it selects the commit and opens the pane (D27).
+    e.preventDefault()
+    state.graphFocusHash = e.target.dataset.hash
+    state.graphDetailsClosed = false
+    selectGraphCommit(e.target.dataset.hash, state.token)
   } else if (state.stub && state.stub.kind === 'graph' && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement?.tagName !== 'INPUT') {
-    const idx = state.graphCommits.findIndex((c) => c.hash === state.graphSelected)
+    const row = e.target?.classList?.contains('g-row') ? e.target : null
+    // With the pane open the arrows change the selected commit; with it closed they move the focus of the rows only.
+    const idx = state.graphCommits.findIndex((c) => c.hash === (state.graphSelected || (row && row.dataset.hash)))
     if (idx === -1) return
     const next = idx + (e.key === 'ArrowDown' ? 1 : -1)
     if (next >= 0 && next < state.graphCommits.length) {
       e.preventDefault()
-      selectGraphCommit(state.graphCommits[next].hash, state.token)
+      const hash = state.graphCommits[next].hash
+      if (!state.graphSelected) { focusGraphRow(hash); return }
+      if (row) state.graphFocusHash = hash
+      selectGraphCommit(hash, state.token)
+      if (row) graphRowEl(hash)?.scrollIntoView({ block: 'nearest' })
     }
   }
 })
