@@ -2045,7 +2045,12 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   const rule = [...d.styleSheets].flatMap((s) => [...s.cssRules]).find((r) => r.selectorText === '.ref-pop label.rp-merged')
   check(rule && Number(rule.style.opacity) < 1, 'a merged ref row is dimmed: ' + (rule && rule.cssText))
 
-  // A pick sends scm.log with that ref, shows only its commits, names the filter, and the list keeps its scroll.
+  // A pick sends scm.log with that ref, shows only its commits, names the filter, and the list keeps the pick in place.
+  // Rows of 25 px, under a 40 px "Clear filter" line while refs are picked (jsdom has no layout).
+  Object.defineProperty(t.w.HTMLLabelElement.prototype, 'offsetTop', { configurable: true, get() {
+    const p = this.closest('#graphRefPop')
+    return p ? [...p.querySelectorAll('label')].indexOf(this) * 25 + (p.querySelector('[data-act="graphClearRefs"]') ? 40 : 0) : 0
+  } })
   pop().scrollTop = 120
   let n = logs().length
   await pick('v0.1.x/topic')
@@ -2053,12 +2058,12 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     'a pick of v0.1.x/topic sends scm.log with refs ["v0.1.x/topic"] from the top: ' + JSON.stringify(logs().at(-1)?.[1]))
   check(shown().join() === OF['v0.1.x/topic'].map((c) => c.hash).join() && head() === '1 ref · 14 commits', 'the list shows the 14 commits of the picked ref and its header says 1 ref · 14 commits: ' + head())
   check(btn().textContent === 'Refs (1)' && btn().classList.contains('primary') && !d.querySelector('[data-act="graphScope"].on'), 'the Refs button says Refs (1) and the scope buttons are off')
-  check(pop() && pop().scrollTop === 120 && d.activeElement?.dataset?.graphRef === 'v0.1.x/topic' && pop().querySelector('input[data-graph-ref="v0.1.x/topic"]').checked,
-    'the Refs list stays open at its scroll place with the pick checked and focused: ' + pop()?.scrollTop)
+  check(pop() && pop().scrollTop === 160 && d.activeElement?.dataset?.graphRef === 'v0.1.x/topic' && pop().querySelector('input[data-graph-ref="v0.1.x/topic"]').checked,
+    'the Refs list stays open with the pick checked, focused and at the same place on screen: the Clear filter line above it moves the scroll by its 40 px: ' + pop()?.scrollTop)
 
   // A merged ref can still be picked: two refs, their commits, the header names both.
   await pick('old-fix')
-  check(JSON.stringify(logs().at(-1)[1].refs) === '["v0.1.x/topic","old-fix"]' && head() === '2 refs · 57 commits' && btn().textContent === 'Refs (2)' && pop().scrollTop === 120,
+  check(JSON.stringify(logs().at(-1)[1].refs) === '["v0.1.x/topic","old-fix"]' && head() === '2 refs · 57 commits' && btn().textContent === 'Refs (2)' && pop().scrollTop === 160,
     'a pick of the merged old-fix adds it: 2 refs · 57 commits, Refs (2): ' + head())
 
   // Escape closes the list and keeps the filter; the focus goes back to the Refs button.

@@ -2046,15 +2046,22 @@ function render() {
     const hadFocus = !!(el && (el.id === 'graphRepoPick' || (el.closest && el.closest('#graphRepoList'))))
     const rowFocus = !!(el && el.classList && el.classList.contains('g-row'))
     const place = readGraphPlace()
-    // The Refs list is drawn again too: it keeps its scroll and the focused ref, so a pick stays under the pointer.
-    const refPopTop = document.getElementById('graphRefPop')?.scrollTop || 0
+    // The Refs list is drawn again too. It keeps the focused ref (the one just picked) at the same place on screen, also
+    // when the "Clear filter" button comes or goes above it, so the pick stays under the pointer; else its scrollTop.
+    const oldPop = document.getElementById('graphRefPop')
     const refFocus = el && el.dataset && el.dataset.graphRef !== undefined ? el.dataset.graphRef : null
+    const refLabel = (pop) => (refFocus === null ? null : [...pop.querySelectorAll('[data-graph-ref]')].find((x) => x.dataset.graphRef === refFocus) || null)
+    const oldLabel = oldPop && refLabel(oldPop)
+    const refPopTop = oldPop ? oldPop.scrollTop : 0
+    const refPopAt = oldLabel ? oldLabel.closest('label').offsetTop - refPopTop : null
     app.innerHTML = graphPageHTML()
     keepGraphPlace(place)
     const refPop = document.getElementById('graphRefPop')
     if (refPop) {
-      if (refPopTop) refPop.scrollTop = refPopTop
-      if (refFocus !== null) [...refPop.querySelectorAll('[data-graph-ref]')].find((x) => x.dataset.graphRef === refFocus)?.focus({ preventScroll: true })
+      const box = refLabel(refPop)
+      if (box && refPopAt !== null) refPop.scrollTop = box.closest('label').offsetTop - refPopAt
+      else if (refPopTop) refPop.scrollTop = refPopTop
+      box?.focus({ preventScroll: true })
     }
     afterGraphRender(hadFocus)
     // The new list replaces the focused row: the row of the same commit takes the focus again.
