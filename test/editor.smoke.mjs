@@ -1479,8 +1479,8 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     const [main, fx, om] = chips(HASH)
     check(main.classList.contains('head') && fx.classList.contains('local') && !fx.classList.contains('remote') && om.classList.contains('remote'),
       'the local branch feature/x has the look of a local branch, origin/main of a remote branch, main of the current branch')
-    check(chips(HASH).every((c) => c.title === c.textContent) && /\.g-badge \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis/.test(d.querySelector('style').textContent),
-      'each chip has its full name as its title and is cut with an ellipsis')
+    check(chips(HASH).every((c) => !c.hasAttribute('title')) && /\.g-badge \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis/.test(d.querySelector('style').textContent),
+      'a chip has no title of its own (its full name shows on hover when cut, D28) and is cut with an ellipsis')
     check(more(HASH).title === 'Show all branches and tags', 'the chip +N has the tooltip Show all branches and tags')
     check(chips(H2).length === 3 && !more(H2) && chips(H3).length === 0 && !more(H3), 'a row with 3 labels or fewer shows no +N chip')
 
@@ -1589,8 +1589,8 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     row(H2).querySelector('.g-cell-graph').style.width === row(HASH).querySelector('.g-cell-graph').style.width,
     'a row with no label has an empty labels cell of the same width, so its message starts at the same place')
   await t.stored('graphRefWidth', 80); await settle()
-  check(chipsOf(HASH).length === 1 && moreOf(HASH)?.textContent === '+3' && chipsOf(HASH)[0].title === 'main' && refCell(HASH).style.width === '80px',
-    'with a column of 80 px a row with 4 labels shows 1 chip and +3, and the chip has its full name in title: ' + refCell(HASH).textContent)
+  check(chipsOf(HASH).length === 1 && moreOf(HASH)?.textContent === '+3' && chipsOf(HASH)[0].textContent === 'main' && refCell(HASH).style.width === '80px',
+    'with a column of 80 px a row with 4 labels shows 1 chip and +3: ' + refCell(HASH).textContent)
   await t.stored('graphRefWidth', 600); await settle()
   check(chipsOf(HASH).length > 1 && (!moreOf(HASH) || Number(moreOf(HASH).textContent.slice(1)) < 3), 'with a column of 600 px the same row shows more chips and a smaller N: ' + refCell(HASH).textContent)
   t.w.close()
@@ -1783,7 +1783,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     const fl = chip(H2, 'feat-login')
     check(fl && fl.classList.contains('wt') && parts(fl).join() === 'wt:worktree,ico:branch,g-name' && fl.querySelector('.g-wt').getAttribute('title') === TIP,
       L + ': a branch of a linked worktree starts with the worktree icon, then the branch icon and name; its worktree part has the tooltip Worktree: wt1 and the path: ' + parts(fl || d.body).join())
-    check(fl.title === 'feat-login' && fl.classList.contains('lc') && !fl.classList.contains('filled'), L + ': the worktree chip keeps its lane color and its name as its title')
+    check(!fl.hasAttribute('title') && fl.classList.contains('lc') && !fl.classList.contains('filled'), L + ': the worktree chip keeps its lane color, with no title of its own (D28)')
     const nf = chip(H2, 'no-flash')
     check(nf && !nf.querySelector('.g-wt') && parts(nf).join() === 'ico:branch', L + ': a plain branch has no worktree mark')
     // Task 13, box 2: a detached linked worktree has a chip of its own; the main checkout has no mark.
@@ -1823,6 +1823,94 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     check(!d.querySelector('.g-row .g-wt') && d.querySelector('.g-row .g-badge.filled')?.textContent === 'feat-login', 'after Refresh a removed worktree has no mark')
     t.w.close()
   }
+}
+
+// ---- GitLanes: full text on hover (D28) ----
+{
+  const H2 = 'b'.repeat(40)
+  const LONG = 'v0.1.x/a-branch-with-a-very-long-name'
+  const MSG = 'Fix the price of every item in the cart when the currency changes'
+  const REPOS_FT = [
+    { id: 'w1', path: '', name: 'demo', isRoot: true },
+    { id: 'w1::deep/a-repository-with-a-very-long-name', path: 'deep/a-repository-with-a-very-long-name', name: 'a-repository-with-a-very-long-name', isRoot: false }
+  ]
+  const commits = [
+    { hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', refs: ['HEAD -> main', LONG], refKinds: ['head', 'local'], parents: [H2], subject: MSG },
+    { hash: H2, short: 'bbbbbbb', author: 'Bob', date: '2 hours ago', refs: [], refKinds: [], parents: [], subject: 'Root', message: 'Root\n\nThe first commit' }
+  ]
+  const t = mount({
+    files: [{ path: 'src/deep/folder/with/a/long/path/file.ts', status: 'M', added: 1, removed: 0 }], store: { graphRefLayout: 'column', graphRefWidth: 600 },
+    extra: {
+      'scm.activeRepo': () => ({ workspaceId: 'w1', active: '', id: 'w1', repos: REPOS_FT, truncated: false }),
+      'scm.log': () => ({ commits, graph: commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 })) }),
+      'scm.commitInfo': (i) => { const c = commits.find((x) => x.hash === i.hash); return { ...c, email: 'a@x.io', timestamp: 1700000000, message: c.message || c.subject } }
+    }
+  })
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
+  await t.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })); await settle()
+  const d = t.d
+  // jsdom has no layout: a cut text is one whose scrollWidth is larger than its clientWidth.
+  const widths = (el, scroll, client) => { Object.defineProperty(el, 'scrollWidth', { value: scroll, configurable: true }); Object.defineProperty(el, 'clientWidth', { value: client, configurable: true }) }
+  const hover = (el) => el.dispatchEvent(new t.w.MouseEvent('mouseover', { bubbles: true }))
+  // The tooltip code moves a title into data-tip when it shows it.
+  const tipOf = (el) => el && (el.getAttribute('title') ?? el.dataset.tip ?? null)
+  const row = (h) => d.querySelector('.g-row[data-hash="' + h + '"]')
+  const chip = (name) => [...row(HASH).querySelectorAll('.g-badge')].find((c) => c.textContent === name)
+  check(chip('main') && chip(LONG) && !chip('main').hasAttribute('title') && !chip(LONG).hasAttribute('title') && !row(HASH).querySelector('.g-sub').hasAttribute('title'),
+    'before a hover, the chips and a message with no body have no title')
+
+  // A cut chip and a cut message get their full text; a chip that fits gets none.
+  widths(chip(LONG), 260, 90); widths(chip('main'), 40, 40)
+  hover(chip(LONG))
+  check(tipOf(chip(LONG)) === LONG, 'a cut branch chip gets its full name as its title: ' + tipOf(chip(LONG)))
+  hover(chip('main'))
+  check(tipOf(chip('main')) === null, 'a chip that fits gets no title')
+  const sub = row(HASH).querySelector('.g-sub')
+  widths(sub, 500, 200)
+  hover(sub)
+  check(tipOf(sub) === MSG, 'a cut commit message gets its full text as its title: ' + tipOf(sub))
+  await new Promise((r) => setTimeout(r, 300))
+  check(d.getElementById('tip')?.querySelector('.tip-body')?.textContent === MSG, 'the hover shows the full message in the tooltip of the message')
+  sub.dispatchEvent(new t.w.MouseEvent('mouseout', { bubbles: true, relatedTarget: d.body }))
+  widths(sub, 200, 200)
+  hover(sub)
+  check(tipOf(sub) === null, 'a message that fits after a change of the width loses the title the hover gave it')
+
+  // An element with its own title keeps it: a message with a body keeps its whole message.
+  const sub2 = row(H2).querySelector('.g-sub')
+  widths(sub2, 300, 20)
+  hover(sub2)
+  check(tipOf(sub2) === 'Root\n\nThe first commit', 'a message with a body keeps its own title, the whole message: ' + JSON.stringify(tipOf(sub2)))
+
+  // The details pane: a cut file path gets its full path; the Close button keeps its own title.
+  await t.click('.g-row[data-hash="' + HASH + '"]'); await settle()
+  const p = d.querySelector('.gi-file .p')
+  check(p && !p.hasAttribute('title'), 'a file path of the details pane has no title of its own')
+  widths(p, 400, 100)
+  hover(p)
+  check(tipOf(p) === 'src/deep/folder/with/a/long/path/file.ts', 'a cut file path of the details pane gets its full path: ' + tipOf(p))
+  const close = d.querySelector('[data-act="graphCloseDetails"]')
+  widths(close, 100, 10)
+  hover(close)
+  check(tipOf(close) === 'Close details', 'an element with its own title keeps it: ' + tipOf(close))
+
+  // The repo select of the header: a row with a cut name shows the name, then the path; a row that fits shows none.
+  await t.click('#graphRepoPick'); await settle()
+  const opts = [...d.querySelectorAll('#graphRepoList .graph-repo-opt')]
+  check(opts.length === 2, 'the repo select lists 2 repos')
+  if (opts.length === 2) {
+    widths(opts[1].querySelector('.nm'), 300, 120)
+    hover(opts[1].querySelector('.nm'))
+    check(tipOf(opts[1]) === 'a-repository-with-a-very-long-name\ndeep/a-repository-with-a-very-long-name', 'a repo select row with a cut name gets the name, then the path on a second line: ' + JSON.stringify(tipOf(opts[1])))
+    widths(opts[0].querySelector('.nm'), 40, 40); widths(opts[0].querySelector('.p'), 10, 10)
+    hover(opts[0].querySelector('.p'))
+    check(tipOf(opts[0]) === null, 'a repo select row whose name and path fit gets no title')
+    const nm = d.querySelector('#graphRepoPick span')
+    widths(nm, 200, 60)
+    hover(nm)
+    check(tipOf(nm) === 'demo' && tipOf(d.getElementById('graphRepoPick')) === 'Switch repository', 'the cut repo name of the select gets its full name; the select keeps its own title')
+  }
+  t.w.close()
 }
 
 console.log(errors.length ? errors.join('\n') : 'editor smoke OK')

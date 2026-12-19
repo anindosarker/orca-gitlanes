@@ -408,7 +408,7 @@
   .graph-list.g-no-sha .g-row .g-sha, .graph-list.g-no-author .g-row .g-author { display: none; }
   /* The labels before the message shrink only when the message is at its minimum width. */
   .g-badges { display: inline-flex; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; }
-  /* A label that the width cuts ends with "…"; its full name is its title. The "+N" chip never shrinks. */
+  /* A label that the width cuts ends with "…"; a hover shows its full name (D28). The "+N" chip never shrinks. */
   .g-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 9px; white-space: nowrap; border: 1px solid var(--line); background: var(--hover);
              flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .g-badge.head { font-weight: 600; }
@@ -1627,16 +1627,19 @@ function graphChipHTML(l, tag = 'span', color = '') {
   const icon = LABEL_ICON_OF[l.kind] || 'ref'
   const lane = color && l.kind !== 'head' && l.kind !== 'worktree'
   const ico = `<svg class="g-ico" data-icon="${icon}" viewBox="0 0 16 16" aria-hidden="true">${LABEL_ICONS[icon]}</svg>`
-  const head = (cls, title) => `<${tag} class="g-badge ${l.kind}${l.kind === 'head' ? ' filled' : ''}${cls}${lane ? ' lc' : ''}" title="${esc(title)}"${lane ? ` style="--lc:${color}"` : ''}>`
+  // A chip has no title of its own: when its name is cut with "…", a hover shows the full name (D28, fullTextOnHover).
+  const head = (cls, title = '') => `<${tag} class="g-badge ${l.kind}${l.kind === 'head' ? ' filled' : ''}${cls}${lane ? ' lc' : ''}"${title ? ` title="${esc(title)}"` : ''}${lane ? ` style="--lc:${color}"` : ''}>`
   // A linked worktree with a detached HEAD: the worktree icon and the folder name; its tooltip names the worktree.
   if (l.kind === 'worktree') return head('', worktreeTip(l.wt)) + `${ico}${esc(l.name)}</${tag}>`
-  if (!l.wt) return head('', l.name) + `${ico}${esc(l.name)}</${tag}>`
+  if (!l.wt) return head('') + `${ico}${esc(l.name)}</${tag}>`
   // A branch checked out in a linked worktree: the worktree icon on the left, a divider, then the chip as it is
   // (branch icon and name); a hover on the worktree part names the worktree.
-  return head(' wt', l.name) +
+  return head(' wt') +
     `<span class="g-wt" title="${esc(worktreeTip(l.wt))}"><svg class="g-wt-ico" data-icon="worktree" viewBox="0 0 16 16" aria-hidden="true">${LABEL_ICONS.worktree}</svg></span>` +
     `${ico}<span class="g-name">${esc(l.name)}</span></${tag}>`
 }
+/** A commit message with more than its subject line (a body): its tooltip shows the whole message. */
+const graphMsgHasBody = (c) => !!c.message && c.message.trim() !== String(c.subject || '').trim()
 /** The tooltip of a worktree mark: `Worktree: <folder name>`, then the full folder path on a second line. */
 const worktreeTip = (w) => `${tr('Worktree')}: ${w.name}\n${w.path}`
 // The width of a chip without a read of the layout (the smoke test has none): about 6 px a character at 10.5 px, its icon, padding and border.
@@ -1857,7 +1860,8 @@ function graphPageHTML() {
       // One row is in the Tab order (roving tabindex); a screen reader reads the subject of a focused row.
       h += `<div class="g-row ${sel}" tabindex="${c.hash === stop ? 0 : -1}" role="button" aria-label="${esc(c.subject || c.short)}"${sel ? ' aria-current="true"' : ''} data-act="graphSelect" data-hash="${esc(c.hash)}" data-subject="${esc(c.subject || '')}" data-parent="${esc((c.parents && c.parents[0]) || '')}">` +
         cells +
-        `<span class="g-sub" title="${esc(c.message || c.subject)}" data-tip-interactive="1">${esc(c.subject)}</span>` +
+        // The message has a title of its own only when it holds more than the subject; a cut subject shows on hover (D28).
+        `<span class="g-sub"${graphMsgHasBody(c) ? ` title="${esc(c.message)}"` : ''} data-tip-interactive="1">${esc(c.subject)}</span>` +
         `<span class="g-author">${esc(c.author)}</span>` +
         `<span class="g-date">${esc(c.date || relTime(c.timestamp))}</span>` +
         `<span class="g-sha">${esc(c.short)}</span></div>`
@@ -1904,7 +1908,7 @@ function graphPageHTML() {
         ? `<span class="stat-add">+${f.added || 0}</span> <span class="stat-del">−${f.removed || 0}</span>` : ''
       h += `<div class="gi-file ${selF}" data-act="graphSelectFile" data-path="${esc(f.path)}">` +
         `<span class="st" style="color:${LETTER_COLOR[f.status] || 'inherit'}">${esc(f.status)}</span>` +
-        `<span class="p" title="${esc(f.path)}">${esc(f.path)}</span>${stats}` +
+        `<span class="p">${esc(f.path)}</span>${stats}` +
         (f.status !== 'D' ? `<button class="btn" data-act="openFile" data-path="${esc(f.path)}">${esc(tr('Open File'))}</button>` : '') +
         `<button class="btn" data-act="graphFileBlame" data-path="${esc(f.path)}" data-hash="${esc(info.hash)}">Blame</button>` +
         `<button class="btn" data-act="graphOpenFileTab" data-path="${esc(f.path)}" data-hash="${esc(info.hash)}">${esc(tr('Open in Tab'))}</button></div>`
@@ -3558,6 +3562,54 @@ orca.document.onDidChange((doc) => {
   if (!stub) { state.error = 'This is not a commit or pull request stub written by the Source Control plugin.'; render(); return }
   show(stub)
 })
+
+/*
+ * Full text on hover (D28). A text that the page cuts with "…" (`text-overflow: ellipsis`, its `scrollWidth` larger than
+ * its `clientWidth`) gets its full text as its `title` when the pointer comes over it, so the tooltip below shows it; a
+ * text that fits loses the title this code gave it, so no tooltip repeats what is on screen. The check runs on each
+ * hover, so it holds after every render and every change of the width. An element with a tooltip of its own keeps it,
+ * and no title is added under a parent whose own tooltip already holds the full text. A row of a select with a name and
+ * a path gets `<name>`, then `<path>` on a second line, when either is cut. The title this code sets carries `data-ft`.
+ */
+;(() => {
+  // [row, name, path] of each select with a name and a path.
+  const ROWS = [['.graph-repo-opt', '.nm', '.p']]
+  const mine = (el) => el.hasAttribute('data-ft')
+  const ownTip = (el) => !mine(el) && (el.hasAttribute('title') || el.hasAttribute('data-tip'))
+  const isCut = (el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'
+  const setTip = (el, text) => {
+    if (ownTip(el)) return
+    if (text) {
+      // The tooltip code moves a title into data-tip while it shows it; keep it there, so no native tooltip shows too.
+      if (el.hasAttribute('data-tip')) el.dataset.tip = text
+      else el.setAttribute('title', text)
+      el.setAttribute('data-ft', '')
+    } else if (mine(el)) {
+      el.removeAttribute('title'); el.removeAttribute('data-tip'); el.removeAttribute('data-ft')
+    }
+  }
+  /** The tooltip text of the nearest parent with a tooltip of its own. */
+  const parentTip = (el) => {
+    const p = el.parentElement && el.parentElement.closest('[title]:not([data-ft]),[data-tip]:not([data-ft])')
+    return p ? p.getAttribute('title') ?? p.dataset.tip ?? '' : ''
+  }
+  document.addEventListener('mouseover', (e) => {
+    const t = e.target
+    if (!t || t.nodeType !== 1 || !t.closest) return
+    for (const [rowSel, nameSel, pathSel] of ROWS) {
+      const row = t.closest(rowSel)
+      if (!row) continue
+      const parts = [row.querySelector(nameSel), row.querySelector(pathSel)].filter(Boolean)
+      setTip(row, parts.some(isCut) ? parts.map((x) => x.textContent.trim()).join('\n') : '')
+      return
+    }
+    for (let el = t; el && el !== document.body; el = el.parentElement) {
+      if (ownTip(el)) continue
+      const text = isCut(el) ? el.textContent.trim() : ''
+      setTip(el, text && !parentTip(el).includes(text) ? text : '')
+    }
+  }, true)
+})()
 
 /* Tooltips for controls, plus stay-open selectable/copyable popovers for commit messages (`data-tip-interactive="1"`). */
 ;(() => {
