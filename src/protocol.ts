@@ -14,6 +14,27 @@ export interface RepoEntry {
   readonly branch?: string
   /** The count of changed files (staged, unstaged and untracked). Left out for a repo named in `skip`. */
   readonly changes?: number
+  /**
+   * The repo's linked worktrees, in the order `git worktree list` gives them, with the repo's own folder left out.
+   * Only with `worktrees: true` on `scm.repos`; left out for a repo named in `skip`.
+   */
+  readonly worktrees?: readonly RepoWorktree[]
+}
+
+/** A linked worktree of a repo: shown in the panel as a repo is, by its id. */
+export interface RepoWorktree {
+  /**
+   * `<workspaceId>::<path>`. The path is the worktree's folder relative to the workspace folder when a scan could list
+   * that path, else `<repo path>@<git's name of the worktree>` (`@` alone after the repo path for a main working tree).
+   */
+  readonly id: RepoId
+  readonly path: string
+  /** The name of the worktree's folder. */
+  readonly name: string
+  /** Its branch; left out when `HEAD` is detached. */
+  readonly branch?: string
+  /** The short id of its `HEAD` commit. */
+  readonly head: string
 }
 
 export interface ReposRequest {
@@ -24,8 +45,10 @@ export interface ReposRequest {
   /** Makes this relative path the active repo (`''` for the workspace folder), as `scm.setActiveRepo` does. */
   readonly active?: string
   readonly rescan?: boolean
-  /** `false`: no `git` runs in any repo, so no entry has `branch` or `changes`. */
+  /** `false`: no `git status` runs in any repo, so no entry has `branch` or `changes`. */
   readonly summary?: boolean
+  /** `true`: each repo that is on gets its `worktrees`, from `git worktree list` read at once. */
+  readonly worktrees?: boolean
 }
 
 export interface ReposReply {
@@ -44,7 +67,7 @@ export interface ReposReply {
 export interface ActiveRepoReply {
   /** The id of the workspace, never a nested id. */
   readonly workspaceId: string
-  /** Relative path of the active repo, `''` for the workspace folder. */
+  /** Relative path of the active repo, `''` for the workspace folder, or the `path` of a linked worktree. */
   readonly active: string
   /** The repo id of the active repo. */
   readonly id: RepoId
