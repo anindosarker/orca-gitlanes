@@ -2260,8 +2260,27 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { opened: true as const }
   })
 
-  orca.panels.handle('scm.log', async ({ workspaceId, limit, skip, all, refs }) => {
+  /**
+   * The worktrees of the repo at `cwd` for the Commit Graph (D26): the branch, the full HEAD hash and the folder of each,
+   * from `git worktree list --porcelain`; the main checkout first, as git lists it. A bare entry and a worktree whose
+   * folder is gone (`prunable`) are left out. An empty list when git cannot read it, so the graph still loads.
+   */
+  async function graphWorktrees(cwd: string) {
+    try {
+      const listed = parseWorktreeList((await git(cwd, ['worktree', 'list', '--porcelain'])).stdout)
+      return listed
+        .map((w, index) => ({ w, isMain: index === 0 }))
+        .filter(({ w }) => !w.bare && !w.prunable)
+        .map(({ w, isMain }) => ({ path: w.path, name: basename(w.path), branch: w.branch, head: w.head, detached: w.detached, isMain }))
+    } catch {
+      return []
+    }
+  }
+
+  orca.panels.handle('scm.log', async ({ workspaceId, limit, skip, all, refs, worktrees }) => {
     const cwd = await folder(workspaceId)
+    // The Commit Graph tab asks for the worktree list with each load, so a new or removed worktree shows after Refresh.
+    const worktreeList = worktrees === true ? graphWorktrees(cwd) : null
     const n = Math.min(Math.max(Math.trunc(limit) || 30, 1), 500)
     const s = Math.max(Math.trunc(skip) || 0, 0)
     // Explicit refs filter (multi-branch/tag), else "All" walks every ref, else "Auto" shows HEAD and its upstream.
@@ -2291,7 +2310,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       [0, 128]
     )
     const listed = out.code === 0 ? parseLog(out.stdout) : []
-    return { commits: listed.slice(s), graph: layoutGraph(listed).slice(s) }
+    const page = { commits: listed.slice(s), graph: layoutGraph(listed).slice(s) }
+    return worktreeList ? { ...page, worktrees: await worktreeList } : page
   })
 
   orca.panels.handle('scm.show', async ({ workspaceId, hash }) => {

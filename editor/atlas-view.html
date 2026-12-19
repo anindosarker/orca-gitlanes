@@ -409,18 +409,31 @@
   /* A label that the width cuts ends with "…"; its full name is its title. The "+N" chip never shrinks. */
   .g-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 9px; white-space: nowrap; border: 1px solid var(--line); background: var(--hover);
              flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .g-badge.head { border-color: #3b82f6; color: #7ab7ff; font-weight: 600; }
+  .g-badge.head { font-weight: 600; }
   .g-badge.remote { border-color: #a78bfa; color: #c4b5fd; }
   .g-badge.tag { border-color: #d19a66; color: #e5c07b; }
   .g-badge.other { border-style: dashed; color: var(--dim); }
   /* A chip in the color of its row's lane (--lc). The lane colors are light, so on a light theme the text is darker. */
   .g-badge.lc { border-color: var(--lc); color: var(--lc); }
+  /* D26: the current branch is a filled chip; a linked worktree with a detached HEAD has a chip of its own, in the dim color. */
+  .g-badge.filled { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+  .g-badge.worktree { border-color: var(--dim); color: var(--dim); }
   @media (prefers-color-scheme: light) {
-    .g-badge.head { border-color: #2563eb; color: #1d4ed8; }
+    .g-badge.filled { background: #2563eb; border-color: #2563eb; color: #fff; }
     .g-badge.remote { border-color: #8b5cf6; color: #6d28d9; }
     .g-badge.tag { border-color: #b7791f; color: #8a5a12; }
     .g-badge.lc { border-color: var(--lc); color: color-mix(in srgb, var(--lc) 55%, #000); }
   }
+  /* A branch checked out in a linked worktree (D26): the worktree icon on the left, a thin divider in the chip's color,
+     then the branch icon and name. The name is cut with "…"; the worktree part always shows. */
+  .g-badge.wt { display: inline-flex; align-items: center; }
+  .g-badge.wt .g-ico { flex: none; }
+  .g-badge.wt .g-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .g-badge .g-wt { flex: none; display: inline-flex; align-items: center; align-self: stretch; margin-right: 5px; padding-right: 4px; border-right: 1px solid currentColor; }
+  .g-badge.lc .g-wt { border-right-color: var(--lc); }
+  .g-badge.filled .g-wt { border-right-color: rgba(255,255,255,.7); }
+  .g-badge .g-wt-ico { width: 11px; height: 11px; fill: currentColor; stroke: none; }
+  .g-badge.worktree .g-ico { fill: currentColor; stroke: none; }
   .g-badge.g-more { flex: none; font-family: inherit; color: inherit; cursor: pointer; }
   .g-badge .g-ico { width: 10px; height: 10px; margin: 0 3px -1px 0; fill: none; stroke: currentColor; stroke-width: 1.5; vertical-align: baseline; }
   .g-badge.g-more:hover, .g-badge.g-more[aria-expanded="true"] { border-color: var(--orca-primary, #3794ff); }
@@ -473,6 +486,8 @@ const freshAtlas = () => ({
   graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphPrompt: null,
   // The hash of the row whose list of every label is open (its "+N" chip), or null.
   graphLabelsOpen: null,
+  // The worktrees of the repo the tab shows (`scm.log` with `worktrees: true`), for the worktree marks of the chips (D26).
+  graphWorktrees: [],
   // The user closed the commit details pane: no commit is selected until a click on a row.
   graphDetailsClosed: false,
   // The repo the Commit Graph tab shows: the active repo of its workspace (`scm.activeRepo`), which it follows.
@@ -526,7 +541,7 @@ const I18N_ZH = {
   'Copy Commit Message': '复制提交消息', 'Message copied.': '已复制提交消息。', 'Selection copied.': '已复制选中内容。',
   'Copy Selection': '复制选中内容', 'Select All': '全选', 'Copy': '复制', 'Confirm': '确认', 'Cancel': '取消',
   'Branch name': '分支名', 'Tag name': '标签名', 'Close details': '关闭详情',
-  'Show all branches and tags': '显示全部分支和标签', 'Branches and tags': '分支和标签',
+  'Show all branches and tags': '显示全部分支和标签', 'Branches and tags': '分支和标签', 'Worktree': '工作树',
   'Column': '分栏', 'With message': '随消息', 'Branch and tag names': '分支和标签名称', 'Graph': '图谱', 'Branches / Tags': '分支 / 标签',
   'Message': '消息', 'Drag to resize, double-click to reset': '拖动调整宽度，双击恢复',
   'Conversation': '讨论', 'Commits': '提交', 'Files changed': '文件变更', 'Open on GitHub': '在 GitHub 打开', 'Checkout': '检出分支',
@@ -1560,28 +1575,44 @@ function graphLaneSVG(g) {
 /* ---------- the labels of a Commit Graph row (D13) ----------
    `scm.log` gives the kind of each label in `refKinds`; a search result gives it in the `category` of each label. */
 const GRAPH_LABELS_SHOWN = 3
-const LABEL_ORDER = { head: 0, local: 1, remote: 2, tag: 3, other: 4 }
+// `worktree` is the chip of a linked worktree with a detached HEAD (D26): after the local branches.
+const LABEL_ORDER = { head: 0, local: 1, worktree: 2, remote: 3, tag: 4, other: 5 }
 const CATEGORY_KIND = { branches: 'local', 'remote branches': 'remote', tags: 'tag' }
 /** The kind of a label text with no kind from the worker: only the prefixes `HEAD` and `tag: ` say it. */
 const guessLabelKind = (text) => (text === 'HEAD' || text.startsWith('HEAD -> ') ? 'head' : text.startsWith('tag: ') ? 'tag' : 'local')
-/** Every label of a commit as `{ name, kind }`: the current branch, local branches, remote branches, tags, the others. */
+/** The linked worktrees of the repo the tab shows; the main checkout gets no worktree mark (D26). */
+const linkedWorktrees = () => (state.graphWorktrees || []).filter((w) => w && !w.isMain && typeof w.path === 'string')
+/**
+ * Every label of a commit as `{ name, kind, wt? }`: the current branch, local branches, the worktrees with a detached
+ * HEAD, remote branches, tags, the others. `wt` is the linked worktree a branch is checked out in, or the worktree of a
+ * `worktree` chip (D26).
+ */
 function graphLabels(c) {
   const kinds = Array.isArray(c.refKinds) ? c.refKinds : []
-  return (c.refs || []).map((r, i) => {
+  const wts = linkedWorktrees()
+  const labels = (c.refs || []).map((r, i) => {
     if (r && typeof r === 'object') return { name: String(r.name || ''), kind: CATEGORY_KIND[r.category] || 'other' }
     const text = String(r)
-    const kind = kinds[i] in LABEL_ORDER ? kinds[i] : guessLabelKind(text)
+    const kind = kinds[i] in LABEL_ORDER && kinds[i] !== 'worktree' ? kinds[i] : guessLabelKind(text)
     return { name: text.replace(/^HEAD -> /, '').replace(/^tag: /, ''), kind }
-  }).map((l, i) => [l, i]).sort((a, b) => LABEL_ORDER[a[0].kind] - LABEL_ORDER[b[0].kind] || a[1] - b[1]).map(([l]) => l)
+  })
+  for (const l of labels) {
+    const wt = (l.kind === 'head' || l.kind === 'local') && wts.find((w) => !w.detached && w.branch === l.name)
+    if (wt) l.wt = wt
+  }
+  for (const w of wts) if (w.detached && w.head === c.hash) labels.push({ name: String(w.name || ''), kind: 'worktree', wt: w })
+  return labels.map((l, i) => [l, i]).sort((a, b) => LABEL_ORDER[a[0].kind] - LABEL_ORDER[b[0].kind] || a[1] - b[1]).map(([l]) => l)
 }
 // The icon of a chip: a branch for the current and the local branches, a cloud for a remote branch, a tag, a dot for others.
 const LABEL_ICONS = {
   branch: '<circle cx="4" cy="3" r="1.6"/><circle cx="4" cy="13" r="1.6"/><circle cx="12" cy="5" r="1.6"/><path d="M4 4.6v6.8M12 6.6c0 3-8 2.4-8 4.8"/>',
   remote: '<path d="M4.5 12.5h7.2a2.8 2.8 0 0 0 .3-5.6A4 4 0 0 0 4.3 6.4 3 3 0 0 0 4.5 12.5z"/>',
   tag: '<path d="M2 2.5h5.6l6.4 6.4-5.1 5.1-6.4-6.4z"/><circle cx="5" cy="5.5" r="1"/>',
-  ref: '<circle cx="8" cy="8" r="3"/>'
+  ref: '<circle cx="8" cy="8" r="3"/>',
+  // The codicon `worktree` (@vscode/codicons 0.0.46), as the repo select of the panel draws it; filled, not stroked.
+  worktree: '<path d="M12.854 14.8542L14.854 12.8542C15.049 12.6592 15.049 12.3422 14.854 12.1472L12.854 10.1472C12.659 9.95223 12.342 9.95223 12.147 10.1472C11.952 10.3422 11.952 10.6592 12.147 10.8542L13.293 12.0002H8.5C8.225 12.0002 8 11.7752 8 11.5002V5.50023C8 5.22523 8.225 5.00023 8.5 5.00023H13.293L12.147 6.14623C12.049 6.24423 12.001 6.37223 12.001 6.50023C12.001 6.62823 12.05 6.75623 12.147 6.85423C12.342 7.04923 12.659 7.04923 12.854 6.85423L14.854 4.85423C15.049 4.65923 15.049 4.34223 14.854 4.14723L12.854 2.14723C12.659 1.95223 12.342 1.95223 12.147 2.14723C11.952 2.34223 11.952 2.65923 12.147 2.85423L13.293 4.00023H8.5C7.673 4.00023 7 4.67323 7 5.50023V8.00023H1.5C1.224 8.00023 1 8.22423 1 8.50023C1 8.77623 1.224 9.00023 1.5 9.00023H7V11.5002C7 12.3272 7.673 13.0002 8.5 13.0002H13.293L12.147 14.1462C12.049 14.2442 12.001 14.3722 12.001 14.5002C12.001 14.6282 12.05 14.7562 12.147 14.8542C12.342 15.0492 12.659 15.0492 12.854 14.8542Z"/>'
 }
-const LABEL_ICON_OF = { head: 'branch', local: 'branch', remote: 'remote', tag: 'tag', other: 'ref' }
+const LABEL_ICON_OF = { head: 'branch', local: 'branch', remote: 'remote', tag: 'tag', other: 'ref', worktree: 'worktree' }
 /** The color of the lane of a row, for its chips; a search result has no lanes. */
 const graphRowColor = (idx) => { const g = state.graphLanes[idx]; return g ? GRAPH_COLORS[(g.color || 0) % GRAPH_COLORS.length] : '' }
 /**
@@ -1590,13 +1621,24 @@ const graphRowColor = (idx) => { const g = state.graphLanes[idx]; return g ? GRA
  */
 function graphChipHTML(l, tag = 'span', color = '') {
   const icon = LABEL_ICON_OF[l.kind] || 'ref'
-  const lane = color && l.kind !== 'head'
-  return `<${tag} class="g-badge ${l.kind}${lane ? ' lc' : ''}" title="${esc(l.name)}"${lane ? ` style="--lc:${color}"` : ''}>` +
-    `<svg class="g-ico" data-icon="${icon}" viewBox="0 0 16 16" aria-hidden="true">${LABEL_ICONS[icon]}</svg>${esc(l.name)}</${tag}>`
+  const lane = color && l.kind !== 'head' && l.kind !== 'worktree'
+  const ico = `<svg class="g-ico" data-icon="${icon}" viewBox="0 0 16 16" aria-hidden="true">${LABEL_ICONS[icon]}</svg>`
+  const head = (cls, title) => `<${tag} class="g-badge ${l.kind}${l.kind === 'head' ? ' filled' : ''}${cls}${lane ? ' lc' : ''}" title="${esc(title)}"${lane ? ` style="--lc:${color}"` : ''}>`
+  // A linked worktree with a detached HEAD: the worktree icon and the folder name; its tooltip names the worktree.
+  if (l.kind === 'worktree') return head('', worktreeTip(l.wt)) + `${ico}${esc(l.name)}</${tag}>`
+  if (!l.wt) return head('', l.name) + `${ico}${esc(l.name)}</${tag}>`
+  // A branch checked out in a linked worktree: the worktree icon on the left, a divider, then the chip as it is
+  // (branch icon and name); a hover on the worktree part names the worktree.
+  return head(' wt', l.name) +
+    `<span class="g-wt" title="${esc(worktreeTip(l.wt))}"><svg class="g-wt-ico" data-icon="worktree" viewBox="0 0 16 16" aria-hidden="true">${LABEL_ICONS.worktree}</svg></span>` +
+    `${ico}<span class="g-name">${esc(l.name)}</span></${tag}>`
 }
+/** The tooltip of a worktree mark: `Worktree: <folder name>`, then the full folder path on a second line. */
+const worktreeTip = (w) => `${tr('Worktree')}: ${w.name}\n${w.path}`
 // The width of a chip without a read of the layout (the smoke test has none): about 6 px a character at 10.5 px, its icon, padding and border.
 const CHIP_GAP = 4, MORE_CHIP_W = 30
-const chipWidth = (l) => l.name.length * 6 + 29
+// A worktree mark (D26) adds its divider and icon, about 20 px.
+const chipWidth = (l) => l.name.length * 6 + 29 + (l.wt && l.kind !== 'worktree' ? 20 : 0)
 /** How many labels show in a column `width` px wide: those that fit with room for "+N"; one always shows. */
 function fitLabels(labels, width) {
   const room = width - 4
@@ -2389,12 +2431,13 @@ async function fetchGraphPage(skip, limit) {
     const commits = res.items || []
     return { commits, lanes: [], full: !!res.hasMore && commits.length >= limit }
   }
+  // The worktree list comes with each page, so a new or removed worktree shows after the next load (D26).
   const input = state.graphSelectedRefs.length
-    ? { limit, skip, all: false, refs: state.graphSelectedRefs }
-    : { limit, skip, all: state.graphAll }
+    ? { limit, skip, all: false, refs: state.graphSelectedRefs, worktrees: true }
+    : { limit, skip, all: state.graphAll, worktrees: true }
   const res = await request('scm.log', input)
   const commits = res.commits || []
-  return { commits, lanes: res.graph || [], full: commits.length >= limit }
+  return { commits, lanes: res.graph || [], full: commits.length >= limit, worktrees: Array.isArray(res.worktrees) ? res.worktrees : null }
 }
 /** Adds a page to `list`, each commit once: a history that changed between two pages can repeat a commit. */
 function appendGraphPage(list, page) {
@@ -2428,11 +2471,13 @@ async function loadGraphData(token, more) {
       if (stale()) return
       const before = list.commits.length
       appendGraphPage(list, page)
+      if (page.worktrees) list.worktrees = page.worktrees
       // A page with fewer commits than asked is the end of the history; a page of only repeats ends the loads too.
       full = page.full && list.commits.length > before
     }
     state.graphCommits = list.commits
     state.graphLanes = searching ? [] : list.lanes
+    if (list.worktrees) state.graphWorktrees = list.worktrees
     state.graphHasMore = full
     state.graphLimit = list.commits.length
     state.graphLoading = false

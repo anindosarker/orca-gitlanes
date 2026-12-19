@@ -244,6 +244,21 @@ declare module 'orca' {
     changes?: number
   }
 
+  /** One worktree of the repo the Commit Graph shows, as `git worktree list --porcelain` gives it (D26). */
+  interface ScmGraphWorktree {
+    /** The folder, absolute. */
+    path: string
+    /** The folder name. */
+    name: string
+    /** The short branch name, or null for a detached HEAD. */
+    branch: string | null
+    /** The full hash of its HEAD commit. */
+    head: string
+    detached: boolean
+    /** The repository's main working tree, listed first by git; it gets no worktree mark. */
+    isMain: boolean
+  }
+
   /** A local branch, with how it stands against its upstream and its newest commit. */
   interface ScmBranchInfo {
     name: string
@@ -615,8 +630,9 @@ declare module 'orca' {
     /** Newest-first commits of the current branch; `skip` pages further back. */
     'scm.log': {
       /** `all` walks every ref (the graph's "All" mode); `refs` restricts to explicit branches/tags; otherwise HEAD and its upstream ("Auto"). */
-      input: { workspaceId: string; limit: number; skip: number; all?: boolean; refs?: string[] }
-      output: { commits: ScmCommit[]; graph: ScmGraphRow[] }
+      /** `worktrees: true` adds the worktree list of the repo, for the worktree marks of the Commit Graph (D26). */
+      input: { workspaceId: string; limit: number; skip: number; all?: boolean; refs?: string[]; worktrees?: boolean }
+      output: { commits: ScmCommit[]; graph: ScmGraphRow[]; worktrees?: ScmGraphWorktree[] }
     }
     /** Message, file summary and patch of one commit. */
     'scm.show': {
