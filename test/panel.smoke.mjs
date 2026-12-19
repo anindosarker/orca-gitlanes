@@ -1496,6 +1496,45 @@ const noOnOffKey = (P, label) => {
   check(P.doc.querySelector('#menu .repo-list')?.getAttribute('aria-label') === '仓库', 'the list is Chinese')
   P.win.close()
 }
+// ---- full text on hover (D28) ----
+{
+  const LONG = 'a-repository-with-a-very-long-name-that-the-list-cuts'
+  const repos = [{ id: 'w1', path: '', name: 'demo', isRoot: true }, { id: 'w1::deep/' + LONG, path: 'deep/' + LONG, name: LONG, isRoot: false }]
+  const P = repoPanel({ label: 'full text page', repos })
+  await P.settle()
+  // jsdom has no layout: a cut text is one whose scrollWidth is larger than its clientWidth.
+  const widths = (el, scroll, client) => { Object.defineProperty(el, 'scrollWidth', { value: scroll, configurable: true }); Object.defineProperty(el, 'clientWidth', { value: client, configurable: true }) }
+  const hover = (el) => el.dispatchEvent(new P.win.MouseEvent('mouseover', { bubbles: true }))
+  // The tooltip code moves a title into data-tip when it shows it.
+  const tipOf = (el) => el.getAttribute('title') ?? el.dataset.tip ?? null
+  await P.click(P.pick())
+  const long = P.opt('deep/' + LONG), short = P.opt('')
+  widths(long.querySelector('.lbl'), 320, 140); widths(long.querySelector('.hint'), 200, 180)
+  hover(long.querySelector('.lbl'))
+  check(tipOf(long) === LONG + '\ndeep/' + LONG, 'a repo select row with a cut name gets a title with the name, then the path on a second line: ' + JSON.stringify(tipOf(long)))
+  await new Promise((r) => setTimeout(r, 300))
+  check(P.doc.getElementById('tip')?.textContent === LONG + '\ndeep/' + LONG, 'the hover shows the name and the path in the tooltip: ' + JSON.stringify(P.doc.getElementById('tip')?.textContent))
+  widths(short.querySelector('.lbl'), 40, 40); widths(short.querySelector('.hint'), 10, 10)
+  hover(short.querySelector('.hint'))
+  check(tipOf(short) === null && !short.querySelector('[title],[data-tip]'), 'a repo select row whose name and path fit gets no title')
+  // A row that fits again loses the title the hover gave it.
+  widths(long.querySelector('.lbl'), 140, 140); widths(long.querySelector('.hint'), 180, 180)
+  hover(long)
+  check(tipOf(long) === null, 'a row that fits after a change of the width loses its title')
+  await P.key(P.doc.activeElement, 'Escape')
+
+  // The Repositories row: the cut repo name and branch chip get their full text; the select keeps its own title.
+  const name = P.pick().querySelector('span'), branch = P.doc.querySelector('#repos .branch-btn span')
+  widths(name, 200, 60); widths(P.pick(), 200, 80); widths(branch, 90, 30)
+  hover(name)
+  check(tipOf(name) === 'demo' && tipOf(P.pick()) === 'Switch repository', 'the cut repo name gets its full name as its title, and the select keeps its own title Switch repository: ' + tipOf(name) + ' / ' + tipOf(P.pick()))
+  hover(branch)
+  check(tipOf(branch) === 'main' && tipOf(branch.parentElement) === 'Switch branch', 'the cut branch chip gets its full name; the chip button keeps its title: ' + tipOf(branch))
+  widths(branch, 30, 30)
+  hover(branch)
+  check(tipOf(branch) === null, 'a branch chip that fits gets no title')
+  P.win.close()
+}
 {
   const P = repoPanel({ truncated: true, label: 'truncated page' })
   await P.settle()

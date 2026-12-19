@@ -3440,6 +3440,54 @@ setInterval(() => {
   if (document.visibilityState === 'visible' && !state.busy && !menuOpen && !isTipInteractiveOpen()) refresh()
 }, 3000)
 
+/*
+ * Full text on hover (D28). A text that the page cuts with "…" (`text-overflow: ellipsis`, its `scrollWidth` larger than
+ * its `clientWidth`) gets its full text as its `title` when the pointer comes over it, so the tooltip below shows it; a
+ * text that fits loses the title this code gave it, so no tooltip repeats what is on screen. The check runs on each
+ * hover, so it holds after every render and every change of the width. An element with a tooltip of its own keeps it,
+ * and no title is added under a parent whose own tooltip already holds the full text. A row of a select with a name and
+ * a path gets `<name>`, then `<path>` on a second line, when either is cut. The title this code sets carries `data-ft`.
+ */
+;(() => {
+  // [row, name, path] of each select with a name and a path.
+  const ROWS = [['.repo-opt', '.lbl', '.hint']]
+  const mine = (el) => el.hasAttribute('data-ft')
+  const ownTip = (el) => !mine(el) && (el.hasAttribute('title') || el.hasAttribute('data-tip'))
+  const isCut = (el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'
+  const setTip = (el, text) => {
+    if (ownTip(el)) return
+    if (text) {
+      // The tooltip code moves a title into data-tip while it shows it; keep it there, so no native tooltip shows too.
+      if (el.hasAttribute('data-tip')) el.dataset.tip = text
+      else el.setAttribute('title', text)
+      el.setAttribute('data-ft', '')
+    } else if (mine(el)) {
+      el.removeAttribute('title'); el.removeAttribute('data-tip'); el.removeAttribute('data-ft')
+    }
+  }
+  /** The tooltip text of the nearest parent with a tooltip of its own. */
+  const parentTip = (el) => {
+    const p = el.parentElement && el.parentElement.closest('[title]:not([data-ft]),[data-tip]:not([data-ft])')
+    return p ? p.getAttribute('title') ?? p.dataset.tip ?? '' : ''
+  }
+  document.addEventListener('mouseover', (e) => {
+    const t = e.target
+    if (!t || t.nodeType !== 1 || !t.closest) return
+    for (const [rowSel, nameSel, pathSel] of ROWS) {
+      const row = t.closest(rowSel)
+      if (!row) continue
+      const parts = [row.querySelector(nameSel), row.querySelector(pathSel)].filter(Boolean)
+      setTip(row, parts.some(isCut) ? parts.map((x) => x.textContent.trim()).join('\n') : '')
+      return
+    }
+    for (let el = t; el && el !== document.body; el = el.parentElement) {
+      if (ownTip(el)) continue
+      const text = isCut(el) ? el.textContent.trim() : ''
+      setTip(el, text && !parentTip(el).includes(text) ? text : '')
+    }
+  }, true)
+})()
+
 /* Tooltips for controls, plus stay-open selectable/copyable popovers for commit messages (`data-tip-interactive="1"`). */
 const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
 ;(() => {
