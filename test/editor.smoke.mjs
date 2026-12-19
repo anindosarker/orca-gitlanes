@@ -1195,12 +1195,15 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     { id: 'w1::tmp/orca', path: 'tmp/orca', name: 'orca', isRoot: false }
   ]
   /** An editor tab on a stub, with a worker that keeps the active repo of `w1` as the real one does. */
-  function repoTab({ stubText, active = '', repos = REPOS, lang, label = 'graph tab' }) {
+  // `wts`: the linked worktrees of each repo, by repo path, as `scm.repos` with `worktrees: true` lists them; `log`: the
+  // reply to `scm.log`, when the test needs its own.
+  function repoTab({ stubText, active = '', repos = REPOS, wts = {}, log, lang, label = 'graph tab' }) {
     const calls = []
     const listeners = {}
     const storageListeners = []
     const worker = { active }
-    const reply = () => { const r = repos.find((x) => x.path === worker.active) || repos[0]; return { workspaceId: 'w1', active: r.path, id: r.id, repos: structuredClone(repos), truncated: false } }
+    const all = () => repos.flatMap((r) => [r, ...(wts[r.path] || [])])
+    const reply = () => { const r = all().find((x) => x.path === worker.active) || repos[0]; return { workspaceId: 'w1', active: r.path, id: r.id, repos: structuredClone(repos), truncated: false } }
     const vc = new VirtualConsole(); vc.on('jsdomError', (e) => errors.push(label + ': ' + String(e.detail || e.message)))
     let onDoc
     const dom = new JSDOM(html, {
@@ -1218,12 +1221,14 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
               if (input && JSON.stringify(input, (k, v) => (v === undefined ? '__undefined__' : v)).includes('__undefined__')) errors.push(`FAILED: ${label}: request ${name} carries undefined`)
               calls.push([name, input])
               if (name === 'scm.activeRepo') return reply()
+              if (name === 'scm.repos') return { repos: structuredClone(repos).map((r) => ({ ...r, worktrees: structuredClone(wts[r.path] || []) })), truncated: false, active: worker.active }
               if (name === 'scm.setActiveRepo') {
-                const r = repos.find((x) => x.id === input.workspaceId)
+                const r = all().find((x) => x.id === input.workspaceId)
                 if (!r) throw new Error('Unknown repository.')
                 worker.active = r.path
                 return reply()
               }
+              if (name === 'scm.log' && log) return log(input)
               if (name === 'scm.log') return { commits: [{ hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', refs: [], parents: [], subject: 'In ' + input.workspaceId }], graph: [{ lane: 0, color: 0, top: [], bottom: [], width: 1 }] }
               if (name === 'scm.commitInfo') return { hash: HASH, short: 'aaaaaaa', subject: 'S', message: 'S', author: 'Ada', email: 'a@x.io', timestamp: 1700000000, parents: [], refs: [] }
               if (name === 'scm.commitFiles') return { files: [] }
@@ -1340,6 +1345,66 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await zh.open()
   check(zh.pick()?.title === '切换仓库' && zh.pick()?.getAttribute('aria-label') === '仓库: demo', 'with uiLanguage zh-CN the select is Chinese: ' + zh.pick()?.title)
   zh.w.close()
+
+  // D33: the select lists each repo with its linked worktrees indented under it, as the panel's does (D21), and a
+  // worktree pick is a real pick: the worker is told, the graph is read in the worktree, and the current branch follows.
+  {
+    const WTS = {
+      '': [{ id: 'w1::wt-feat', path: 'wt-feat', name: 'wt-feat', branch: 'feat', head: 'bbbbbbb' }],
+      'orca-plugin': [{ id: 'w1::orca-plugin@hot', path: 'orca-plugin@hot', name: 'hot', head: 'ccccccc' }]
+    }
+    // The same history in each folder; HEAD is the branch of the folder the graph is read in.
+    const wtLog = (input) => {
+      const inFeat = input.workspaceId === 'w1::wt-feat'
+      return {
+        commits: [{ hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', parents: [], subject: 'Shared',
+          refs: inFeat ? ['HEAD -> feat', 'main'] : ['HEAD -> main', 'feat'], refKinds: ['head', 'local'] }],
+        graph: [{ lane: 0, color: 0, top: [], bottom: [], width: 1 }],
+        worktrees: [{ path: '/w/demo', name: 'demo', branch: 'main', head: 'aaaaaaa', isMain: true }, { path: '/w/demo/wt-feat', name: 'wt-feat', branch: 'feat', head: 'aaaaaaa' }]
+      }
+    }
+    const x = repoTab({ stubText: JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true }), wts: WTS, log: wtLog, label: 'worktree select tab' })
+    await x.open()
+    check(x.calls.some(([c, i]) => c === 'scm.repos' && i.workspaceId === 'w1' && i.worktrees === true && i.summary === false), 'the graph tab asks the worker for the worktrees of each repo, with no git status')
+    check(x.pick()?.textContent === 'demo' && x.d.querySelector('.g-row .g-badge.head.filled')?.textContent === 'main', 'the tab opens on demo, main is the filled current branch chip: ' + x.d.querySelector('.g-row .g-badge.head')?.textContent)
+    await x.click(x.pick())
+    const rows = () => x.opts().map((o) => [o.classList.contains('wt-opt') ? 'wt' : 'repo', o.querySelector('svg')?.dataset.icon, o.querySelector('.nm')?.textContent, o.querySelector('.p')?.textContent, o.querySelector('.ck')?.textContent].join(' '))
+    check(rows().join(', ') === 'repo repo demo / ✓, wt worktree feat wt-feat , repo repo orca-plugin orca-plugin , wt worktree detached @ccccccc hot , repo repo orca tmp/orca ',
+      'the header select lists each repo with the codicon repo, its worktrees indented under it with the codicon worktree, the branch (or detached @<hash>) and the folder name; the check on demo: ' + rows().join(', '))
+    check(x.opts().every((o) => o.querySelectorAll('svg').length === 1), 'each row has one icon only')
+    const css = x.d.querySelector('style').textContent
+    check(/\.graph-repo-opt\.wt-opt \{[^}]*padding-left/.test(css) && /\.graph-repo-opt\.wt-opt::before \{[^}]*border-left: 1px solid/.test(css) && /\.graph-repo-opt \.p \{[^}]*color: var\(--dim\)/.test(css), 'a worktree row is indented with a thin guide line, the folder name in the dim color')
+    check(x.d.activeElement === x.opts()[0], 'the shown repo is focused')
+    // The same keyboard: ArrowDown reaches the worktree row, Enter picks it.
+    let m = x.calls.length
+    await x.key(x.d.activeElement, 'ArrowDown')
+    check(x.d.activeElement === x.opts()[1], 'ArrowDown moves to the worktree row')
+    await x.key(x.d.activeElement, 'Enter')
+    check(x.after(m, 'scm.setActiveRepo')[0]?.[1].workspaceId === 'w1::wt-feat' && x.worker.active === 'wt-feat', 'a worktree pick sends scm.setActiveRepo with its id: ' + JSON.stringify(x.after(m, 'scm.setActiveRepo')[0]?.[1]))
+    check(x.after(m, 'scm.log').at(-1)?.[1].workspaceId === 'w1::wt-feat' && x.d.querySelectorAll('.g-row').length === 1, 'the graph is read again in the worktree')
+    check(x.d.querySelector('.g-row .g-badge.head.filled')?.textContent === 'feat' && !x.d.querySelector('.g-row .g-badge.local.filled'), 'the current branch chip follows the worktree branch: ' + x.d.querySelector('.g-row .g-badge.filled')?.textContent)
+    check(!x.list() && x.pick()?.textContent === 'demo' && x.d.activeElement === x.pick(), 'the select names the repo of the worktree and keeps the focus')
+    await x.click(x.pick())
+    check(x.opts()[1].getAttribute('aria-selected') === 'true' && x.opts()[1].querySelector('.ck').textContent === '✓' && !x.opts()[0].querySelector('.ck').textContent && x.d.activeElement === x.opts()[1], 'the worktree row has the check mark and the focus')
+    await x.key(x.d.activeElement, 'Escape')
+    // Current branch mode follows the worktree branch.
+    m = x.calls.length
+    await x.click(x.d.getElementById('graphBranchBtn'))
+    await x.click(x.d.querySelector('[data-act="graphScope"][data-all="0"]'))
+    check(x.after(m, 'scm.log').at(-1)?.[1].all === false && x.after(m, 'scm.log').at(-1)?.[1].workspaceId === 'w1::wt-feat' && x.d.querySelector('.g-row .g-badge.head.filled')?.textContent === 'feat', 'Current branch reads the branch of the worktree: ' + JSON.stringify(x.after(m, 'scm.log').at(-1)?.[1]))
+    // A pick of a worktree in the panel reaches the tab as the worker's post.
+    m = x.calls.length
+    await x.post('scm.activeRepoChanged', { workspaceId: 'w1', active: 'orca-plugin@hot', id: 'w1::orca-plugin@hot' })
+    check(x.after(m, 'scm.log').at(-1)?.[1].workspaceId === 'w1::orca-plugin@hot' && x.pick()?.textContent === 'orca-plugin' && !x.after(m, 'scm.setActiveRepo').length, 'a worktree picked in the panel shows in the tab, and nothing is sent back')
+    await x.click(x.pick())
+    check(x.opts()[3].getAttribute('aria-selected') === 'true', 'the tab\'s select marks the worktree picked in the panel')
+    x.w.close()
+    // One repo with a linked worktree is two rows: the select shows.
+    const one = repoTab({ stubText: JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true }), repos: [REPOS[0]], wts: WTS, label: 'one repo with a worktree tab' })
+    await one.open()
+    check(one.pick()?.textContent === 'demo', 'one repo with a linked worktree gets the select')
+    one.w.close()
+  }
 
   // Diff, blame and file history tabs keep the repo of their stub.
   for (const [kind, text] of [
