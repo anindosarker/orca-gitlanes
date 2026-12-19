@@ -70,4 +70,4 @@ orca plugin validate .    # manifest & asset validation
 
 MIT License. Built on [apple-ouyang/orca-git-atlas](https://github.com/apple-ouyang/orca-git-atlas) (Git Atlas), which is built on the MIT-licensed [Hackoak/GitScope](https://github.com/Hackoak/GitScope); see [LICENSE](LICENSE).
 
-The icon is the Feather icon `git-branch` (MIT License), https://feathericons.com.
+The icon is the Font Awesome Free `git-alt` icon (CC BY 4.0), https://fontawesome.com.
