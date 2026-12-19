@@ -398,11 +398,14 @@
   .g-row:hover { background: var(--hover); }
   .g-row.sel { background: color-mix(in srgb, var(--orca-primary, #3794ff) 16%, transparent); }
   .g-row .g-lane { flex: none; height: 28px; display: block; }
-  .g-row .g-sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A narrow list (D18): the page sets --g-msg-min, the room it keeps for the message, and hides the hash, then the author. */
+  .g-row .g-sub { flex: 1; min-width: var(--g-msg-min, 0px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .g-row .g-author { color: var(--dim); font-size: 11px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
   .g-row .g-date { color: var(--dim); font-size: 11px; white-space: nowrap; flex: none; }
   .g-row .g-sha { font-family: var(--mono); font-size: 11px; color: var(--dim); flex: none; }
-  .g-badges { display: inline-flex; gap: 4px; flex: none; max-width: 40%; overflow: hidden; }
+  .graph-list.g-no-sha .g-row .g-sha, .graph-list.g-no-author .g-row .g-author { display: none; }
+  /* The labels before the message shrink only when the message is at its minimum width. */
+  .g-badges { display: inline-flex; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; }
   /* A label that the width cuts ends with "…"; its full name is its title. The "+N" chip never shrinks. */
   .g-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 9px; white-space: nowrap; border: 1px solid var(--line); background: var(--hover);
              flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1598,7 +1601,7 @@ function fitLabels(labels, width) {
 function graphRowChipsHTML(c, idx) {
   const labels = graphLabels(c)
   if (!labels.length) return ''
-  const shown = state.graphRefLayout === 'column' ? fitLabels(labels, state.graphRefWidth) : GRAPH_LABELS_SHOWN
+  const shown = state.graphRefLayout === 'column' ? fitLabels(labels, graphFitNow.ref) : GRAPH_LABELS_SHOWN
   const rest = labels.length - shown
   const color = graphRowColor(idx)
   const more = rest > 0
@@ -1617,10 +1620,75 @@ function graphCellWidth() {
   for (const g of state.graphLanes) if (g && g.width > lanes) lanes = g.width
   return Math.max(44, lanes * 12 + 6)
 }
+/* ---------- a narrow list (D18) ----------
+   The row must fit the width of the list, which does not scroll sideways. The message shrinks first, down to 120 px; then the
+   labels cell of the Column layout, down to 80 px, for this view only (the stored width stays); then the hash hides, then
+   the author. The date always shows. The widths of the cells are worked out from their texts, with no read of the layout. */
+const ROW_PAD = 20, CELL_GAP = 8, MSG_MIN = 120
+// The width of the list `.graph-pane` (clientWidth); 0 while it is not known, and then every cell shows.
+let graphListW = 0
+/** The widths of the author, date and hash cells: about 6.5 px a character at 11 px, 7 px in the mono font; the author at most 110 px. */
+function graphTailWidths() {
+  let a = 0, d = 0, s = 0
+  for (const c of state.graphCommits) {
+    a = Math.max(a, String(c.author || '').length)
+    d = Math.max(d, String(c.date || relTime(c.timestamp)).length)
+    s = Math.max(s, String(c.short || '').length)
+  }
+  return { author: Math.min(110, Math.ceil(a * 6.5)), date: Math.ceil(d * 6.5), sha: s * 7 }
+}
+/** What a row shows at the width of the list: the width of the labels cell, the room of the message, and the cells that hide. */
+function graphFit() {
+  const stored = state.graphRefWidth
+  const column = state.graphRefLayout === 'column'
+  const full = { ref: stored, msg: null, noSha: false, noAuthor: false }
+  if (!graphListW || !state.graphCommits.length) return full
+  const t = graphTailWidths()
+  let lead = column ? graphCellWidth() : 0
+  if (!column) for (const g of state.graphLanes) if (g) lead = Math.max(lead, Math.max(1, g.width) * 12 + 6)
+  let fit = null
+  for (const [noSha, noAuthor] of [[false, false], [true, false], [true, true]]) {
+    const tail = [noAuthor ? 0 : t.author, t.date, noSha ? 0 : t.sha].filter((w) => w)
+    // The cells: the graph (or the lanes), the labels, the message, then the tail; a gap between each two.
+    const room = graphListW - ROW_PAD - lead - tail.reduce((n, w) => n + w, 0) - CELL_GAP * (2 + tail.length)
+    if (column) {
+      const ref = Math.max(GRAPH_REF_MIN, Math.min(stored, room - MSG_MIN))
+      fit = { ref, msg: room - ref, noSha, noAuthor }
+      if (room - ref >= MSG_MIN) break
+    } else {
+      fit = { ref: stored, msg: room, noSha, noAuthor }
+      if (room >= MSG_MIN) break
+    }
+  }
+  fit.msg = Math.max(0, fit.msg)
+  return fit
+}
+// The fit of the last render; the chips and the header read its width of the labels cell.
+let graphFitNow = { ref: GRAPH_REF_DEFAULT, msg: null, noSha: false, noAuthor: false }
+/** Reads the width of the list after a render; a new width renders the tab again, in place (D8). */
+function measureGraphList() {
+  const pane = document.querySelector('.graph-pane')
+  const w = pane ? pane.clientWidth : 0
+  // A hidden tab has no width: the list keeps the fit it had.
+  if (!w || w === graphListW) return
+  graphListW = w
+  render()
+}
+let graphResizeFrame = 0
+function onGraphResize() {
+  if (graphResizeFrame) return
+  graphResizeFrame = requestAnimationFrame(() => {
+    graphResizeFrame = 0
+    if (state.stub && state.stub.kind === 'graph' && !state.error) measureGraphList()
+  })
+}
+const graphResizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver(onGraphResize) : null
+window.addEventListener('resize', onGraphResize)
+
 /** The header row of the Column layout; the right edge of "Branches / Tags" sets the width of the column. */
 function graphHeadHTML(graphW) {
   return `<div class="g-head"><span class="g-hc g-hgraph" style="width:${graphW}px">${esc(tr('Graph'))}</span>` +
-    `<span class="g-hc g-hrefs" style="width:${state.graphRefWidth}px"><span class="g-hname">${esc(tr('Branches / Tags'))}</span>` +
+    `<span class="g-hc g-hrefs" style="width:${graphFitNow.ref}px"><span class="g-hname">${esc(tr('Branches / Tags'))}</span>` +
     `<span class="g-resize" role="separator" aria-orientation="vertical" aria-valuenow="${state.graphRefWidth}" aria-valuemin="${GRAPH_REF_MIN}" aria-valuemax="${GRAPH_REF_MAX}" title="${esc(tr('Drag to resize, double-click to reset'))}"></span></span>` +
     `<span class="g-hc g-hmsg">${esc(tr('Message'))}</span></div>`
 }
@@ -1699,6 +1767,9 @@ function graphPageHTML() {
   const repoHTML = graphRepos().length ? ' · ' + graphRepoPickHTML() : repo ? ' · ' + esc(repo) : ''
   const column = state.graphRefLayout === 'column'
   const graphW = graphCellWidth()
+  const fit = graphFitNow = graphFit()
+  const listCls = (fit.noSha ? ' g-no-sha' : '') + (fit.noAuthor ? ' g-no-author' : '')
+  const listAttr = fit.msg == null ? '' : ` data-msg-room="${fit.msg}"` + (column ? '' : ` style="--g-msg-min:${Math.min(MSG_MIN, fit.msg)}px"`)
   let h = `<div class="graph-shell">${graphRepoListHTML()}${graphLabelsListHTML()}<div class="atlas-bar">` +
     `<span class="path-title">${esc(tr('Commit Graph'))}${repoHTML}</span>` +
     `<input class="search" id="graphQuery" style="width:260px" value="${esc(state.graphQuery)}" placeholder="${esc(tr('Search commits (message, @author, file:, change:, #sha)…'))}" />` +
@@ -1711,7 +1782,7 @@ function graphPageHTML() {
     `<span class="grow"></span>` +
     `<span class="seg"><button data-mode="split" class="${state.mode === 'split' ? 'on' : ''}">${esc(tr('Split'))}</button>` +
     `<button data-mode="inline" class="${state.mode === 'inline' ? 'on' : ''}">${esc(tr('Inline'))}</button></span>` +
-    `</div><div class="graph-split${showDetails ? '' : ' details-closed'}"><div class="graph-list">` +
+    `</div><div class="graph-split${showDetails ? '' : ' details-closed'}"><div class="graph-list${listCls}"${listAttr}>` +
     (column && state.graphCommits.length ? graphHeadHTML(graphW) : '') + `<div class="graph-pane">`
 
   if (state.graphLoading && !state.graphCommits.length) {
@@ -1723,7 +1794,7 @@ function graphPageHTML() {
       const sel = state.graphSelected === c.hash ? 'sel' : ''
       const lane = state.graphLanes[idx] ? graphLaneSVG(state.graphLanes[idx]) : ''
       const cells = column
-        ? `<span class="g-cell-graph" style="width:${graphW}px">${lane}</span><span class="g-cell-refs" style="width:${state.graphRefWidth}px">${graphRowChipsHTML(c, idx)}</span>`
+        ? `<span class="g-cell-graph" style="width:${graphW}px">${lane}</span><span class="g-cell-refs" style="width:${fit.ref}px">${graphRowChipsHTML(c, idx)}</span>`
         : `${lane}${graphRowLabelsHTML(c, idx)}`
       h += `<div class="g-row ${sel}" data-act="graphSelect" data-hash="${esc(c.hash)}" data-subject="${esc(c.subject || '')}" data-parent="${esc((c.parents && c.parents[0]) || '')}">` +
         cells +
@@ -1868,6 +1939,9 @@ function render() {
     app.innerHTML = graphPageHTML()
     keepGraphPlace(place)
     afterGraphRender(hadFocus)
+    const pane = document.querySelector('.graph-pane')
+    if (graphResizeObs) { graphResizeObs.disconnect(); if (pane) graphResizeObs.observe(pane) }
+    measureGraphList()
     return
   }
   if (kind === 'rebase') { app.innerHTML = rebasePageHTML(); return }
@@ -2189,7 +2263,8 @@ function setGraphRefLayout(v) {
 }
 function setGraphRefWidth(v) {
   const w = clampRefWidth(v)
-  if (w !== state.graphRefWidth) { state.graphRefWidth = w; render() }
+  // A drag in a narrow list can end at the stored width while the cells show another: render then too.
+  if (w !== state.graphRefWidth || (state.graphRefLayout === 'column' && w !== graphFitNow.ref)) { state.graphRefWidth = w; render() }
   Promise.resolve(orca.storage.set('graphRefWidth', w)).catch(() => {})
 }
 /** Reads the stored layout and width; a change renders the tab again with no new load of the list. */
@@ -2211,7 +2286,9 @@ document.addEventListener('mousedown', (e) => {
   const edge = e.target.closest && e.target.closest('.g-resize')
   if (!edge || e.button) return
   e.preventDefault()
-  graphRefDrag = { x: e.clientX, from: state.graphRefWidth, now: state.graphRefWidth }
+  // A narrow list shows the column narrower than the stored width: the drag starts from the width that shows.
+  const shown = state.graphRefLayout === 'column' ? graphFitNow.ref : state.graphRefWidth
+  graphRefDrag = { x: e.clientX, from: shown, now: shown }
   document.body.classList.add('g-resizing')
 })
 document.addEventListener('mousemove', (e) => {

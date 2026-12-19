@@ -7,6 +7,9 @@ All notable changes are listed here.
 ### Changed
 - **Worktrees Group**: the linked worktrees of a repository no longer fill the Repositories section as a flat list. They sit under one `Worktrees` group row, directly under the repository row, with a chevron and their count. A click on the group row, or `Enter` or `Space` on it, opens or closes it. The group is closed by default, and its state is kept with the other section states, so it stays after a reload. While it is closed, the row of the linked worktree Orca shows still shows under it, with its check mark, its sync and new-branch buttons and its More menu. A repository with no linked worktree shows no group row.
 
+### Fixed
+- **Narrow Commit Graph Rows**: a narrow Commit Graph tab keeps the date, author and hash of each row in view, where they were cut off at the right edge before. The message shrinks first, down to 120 px, then the `Branches / Tags` column, down to 80 px, for that view only: the stored width stays, and the column takes it again when the tab is wider. When the row still does not fit, the hash hides, then the author; the date always shows, and the commit details pane keeps all three. The `With message` layout keeps the date in view the same way.
+
 ## [2.0.1] - 2026-12-19
 
 ### Changed
