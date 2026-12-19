@@ -770,6 +770,48 @@ test('scm.log gives the kind of each label: a local branch with a slash is local
   }
 })
 
+test('scm.refs names the local and remote branches HEAD holds, so the Refs list can group them (D30)', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'scm-merged-'))
+  const dir = join(root, 'repo')
+  const empty = join(root, 'empty')
+  try {
+    nestedRepo(dir, 'main')
+    sh(dir, 'branch', 'old')
+    sh(dir, 'switch', '-q', '-c', 'feature/topic')
+    writeFileSync(join(dir, 't.txt'), 'topic\n'); sh(dir, 'add', 't.txt'); sh(dir, 'commit', '-q', '-m', 'topic')
+    sh(dir, 'switch', '-q', 'main')
+    writeFileSync(join(dir, 'f.txt'), 'two\n'); sh(dir, 'commit', '-q', '-am', 'second')
+    const bare = join(root, 'remote.git')
+    sh(root, 'init', '-q', '--bare', '-b', 'main', bare)
+    sh(dir, 'remote', 'add', 'origin', bare)
+    sh(dir, 'push', '-q', 'origin', 'main', 'feature/topic', 'old')
+    sh(dir, 'remote', 'set-head', 'origin', 'main')
+    let worker = await mountWorker(main, { host: activeHost(dir) })
+    const refs = await worker.request('scm.refs', { workspaceId: 'w1' })
+    assert.deepEqual([...refs.merged!.branches].sort(), ['main', 'old'], 'main and old are in HEAD, feature/topic is not')
+    assert.deepEqual([...refs.merged!.remoteBranches].sort(), ['origin/main', 'origin/old'], 'origin/HEAD is left out, origin/feature/topic is not merged')
+    assert.ok(refs.remoteBranches.includes('origin/feature/topic'))
+    await worker.deactivate()
+
+    // HEAD on the topic branch: main's second commit is not in it.
+    sh(dir, 'switch', '-q', 'feature/topic')
+    worker = await mountWorker(main, { host: activeHost(dir) })
+    const onTopic = await worker.request('scm.refs', { workspaceId: 'w1' })
+    assert.deepEqual([...onTopic.merged!.branches].sort(), ['feature/topic', 'old'])
+    await worker.deactivate()
+
+    // A repo with no commit yet: no merged field, and no error.
+    mkdirSync(empty); sh(empty, 'init', '-q', '-b', 'main')
+    worker = await mountWorker(main, { host: activeHost(empty) })
+    const none = await worker.request('scm.refs', { workspaceId: 'w1' })
+    assert.equal(none.merged, undefined)
+    assert.deepEqual(none.tags, [])
+    await worker.deactivate()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('scm.log with worktrees: true gives the worktree list the graph reads: branch, HEAD and folder of each, detached too (D26)', async () => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'scm-graph-wt-')))
   try {

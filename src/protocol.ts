@@ -480,8 +480,14 @@ declare module 'orca' {
       input: { workspaceId: string; action: 'create' | 'delete' | 'deleteRemote' | 'push'; name?: string; message?: string; remote?: string }
       output: ScmStatus
     }
-    /** Remotes, remote branches and tags, for the "…" menu's pickers. */
-    'scm.refs': { input: { workspaceId: string }; output: { remotes: string[]; remoteBranches: string[]; tags: string[] } }
+    /**
+     * Remotes, remote branches and tags, for the "…" menu's pickers. `merged` names the local branches (as `scm.branches`
+     * names them) and remote branches whose tip `HEAD` already holds (D30); left out when `HEAD` has no commit.
+     */
+    'scm.refs': {
+      input: { workspaceId: string }
+      output: { remotes: string[]; remoteBranches: string[]; tags: string[]; merged?: { branches: string[]; remoteBranches: string[] } }
+    }
     /** A new worktree made through Orca itself, so it shows up as a workspace. `base` is the branch or ref it starts from. */
     'scm.worktreeCreate': { input: { workspaceId: string; name: string; base?: string }; output: { created: true } }
     /** Acts on one of this repository's worktrees; `path` must be listed by `git worktree list`. */

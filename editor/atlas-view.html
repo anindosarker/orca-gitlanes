@@ -119,6 +119,9 @@
   .ref-pop label { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; font-size: 12px; cursor: pointer; }
   .ref-pop label:hover { background: var(--hover); }
   .ref-pop label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* D30: the refs the current branch already holds; a pick of one barely changes the list. */
+  .ref-pop label.rp-merged { opacity: .55; }
+  .ref-pop label.rp-merged:hover, .ref-pop label.rp-merged:focus-within { opacity: .85; }
   .g-prompt { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
   .g-prompt input { flex: 1; min-width: 120px; padding: 4px 8px; font: inherit; color: inherit; background: var(--orca-background); border: 1px solid var(--line); border-radius: 5px; }
 
@@ -1794,19 +1797,36 @@ function closeGraphLabels() {
   document.querySelectorAll('.g-more[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'))
 }
 
+/** The Refs list (D30): the current branch at the top, then the branches it does not hold yet, then a dimmed group
+ *  `Merged into <current branch>`, then the tags. Inside a group the order of the worker (newest first) stays. */
 function graphRefsPopoverHTML() {
   if (!state.graphRefPopOpen) return ''
-  const r = state.graphRefs || { branches: [], remoteBranches: [], tags: [] }
+  const r = state.graphRefs || { branches: [], remoteBranches: [], tags: [], current: '', merged: null }
   const sel = new Set(state.graphSelectedRefs)
-  const sec = (title, items) => {
-    if (!items || !items.length) return ''
-    return `<div class="rp-sec">${esc(tr(title))}</div>` + items.slice(0, 60).map((name) =>
-      `<label><input type="checkbox" data-graph-ref="${esc(name)}"${sel.has(name) ? ' checked' : ''}><span>${esc(name)}</span></label>`
-    ).join('')
-  }
+  const m = r.merged
+  const isMerged = (kind, name) => !!(m && name !== r.current && m[kind].has(name))
+  const row = (name, merged) =>
+    `<label${merged ? ' class="rp-merged"' : ''}><input type="checkbox" data-graph-ref="${esc(name)}"${sel.has(name) ? ' checked' : ''}><span>${esc(name)}</span></label>`
+  const head = (title) => `<div class="rp-sec">${esc(title)}</div>`
+  const sec = (title, items, merged) => (items.length ? head(title) + items.slice(0, 60).map((name) => row(name, merged)).join('') : '')
+  const locals = r.current && r.branches.includes(r.current) ? [r.current, ...r.branches.filter((n) => n !== r.current)] : r.branches
+  const mergedRows = [...locals.filter((n) => isMerged('branches', n)).slice(0, 60), ...r.remoteBranches.filter((n) => isMerged('remoteBranches', n)).slice(0, 60)]
+  const cur = r.current || 'HEAD'
   return `<div class="ref-pop" id="graphRefPop">` +
     (sel.size ? `<div style="margin-bottom:6px"><button class="btn" data-act="graphClearRefs">${esc(tr('Clear filter'))} (${sel.size})</button></div>` : '') +
-    sec('Local Branches', r.branches) + sec('Remote Branches', r.remoteBranches) + sec('Tags', r.tags) + `</div>`
+    sec(tr('Local Branches'), locals.filter((n) => !isMerged('branches', n))) +
+    sec(tr('Remote Branches'), r.remoteBranches.filter((n) => !isMerged('remoteBranches', n))) +
+    (mergedRows.length ? `<div class="rp-sec rp-merged-sec">${esc(state.lang === 'zh' ? `已合并到 ${cur}` : `Merged into ${cur}`)}</div>` + mergedRows.map((name) => row(name, true)).join('') : '') +
+    sec(tr('Tags'), r.tags) + `</div>`
+}
+/** Closes the Refs list with no render, so a click that closes it still reaches the element under it. */
+function closeGraphRefs(focusButton) {
+  if (!state.graphRefPopOpen) return
+  state.graphRefPopOpen = false
+  document.getElementById('graphRefPop')?.remove()
+  const btn = document.querySelector('[data-act="graphRefToggle"]')
+  btn?.setAttribute('aria-expanded', 'false')
+  if (focusButton) btn?.focus()
 }
 
 /** The repos of the tab's workspace, when there is more than one to pick from. */
@@ -1861,7 +1881,7 @@ function graphPageHTML() {
     `<input class="search" id="graphQuery" style="width:260px" value="${esc(state.graphQuery)}" placeholder="${esc(tr('Search commits (message, @author, file:, change:, #sha)…'))}" />` +
     `<span class="seg g-scope"><button data-act="graphScope" data-all="1" class="${!refCnt && state.graphAll ? 'on' : ''}" aria-pressed="${!refCnt && state.graphAll}">${esc(tr('All branches'))}</button>` +
     `<button data-act="graphScope" data-all="0" class="${!refCnt && !state.graphAll ? 'on' : ''}" aria-pressed="${!refCnt && !state.graphAll}">${esc(tr('Current branch'))}</button></span>` +
-    `<span class="ref-pop-wrap"><button class="btn${refCnt ? ' primary' : ''}" data-act="graphRefToggle">${esc(tr('Refs'))}${refCnt ? ` (${refCnt})` : ''}</button>${graphRefsPopoverHTML()}</span>` +
+    `<span class="ref-pop-wrap"><button class="btn${refCnt ? ' primary' : ''}" data-act="graphRefToggle" aria-haspopup="true" aria-expanded="${state.graphRefPopOpen}">${esc(tr('Refs'))}${refCnt ? ` (${refCnt})` : ''}</button>${graphRefsPopoverHTML()}</span>` +
     `<span class="seg" title="${esc(tr('Branch and tag names'))}"><button data-act="graphRefLayout" data-layout="column" class="${column ? 'on' : ''}">${esc(tr('Column'))}</button>` +
     `<button data-act="graphRefLayout" data-layout="message" class="${column ? '' : 'on'}">${esc(tr('With message'))}</button></span>` +
     `<button class="btn" data-act="graphRefresh">${esc(tr('Refresh'))}</button>` +
@@ -2026,8 +2046,23 @@ function render() {
     const hadFocus = !!(el && (el.id === 'graphRepoPick' || (el.closest && el.closest('#graphRepoList'))))
     const rowFocus = !!(el && el.classList && el.classList.contains('g-row'))
     const place = readGraphPlace()
+    // The Refs list is drawn again too. It keeps the focused ref (the one just picked) at the same place on screen, also
+    // when the "Clear filter" button comes or goes above it, so the pick stays under the pointer; else its scrollTop.
+    const oldPop = document.getElementById('graphRefPop')
+    const refFocus = el && el.dataset && el.dataset.graphRef !== undefined ? el.dataset.graphRef : null
+    const refLabel = (pop) => (refFocus === null ? null : [...pop.querySelectorAll('[data-graph-ref]')].find((x) => x.dataset.graphRef === refFocus) || null)
+    const oldLabel = oldPop && refLabel(oldPop)
+    const refPopTop = oldPop ? oldPop.scrollTop : 0
+    const refPopAt = oldLabel ? oldLabel.closest('label').offsetTop - refPopTop : null
     app.innerHTML = graphPageHTML()
     keepGraphPlace(place)
+    const refPop = document.getElementById('graphRefPop')
+    if (refPop) {
+      const box = refLabel(refPop)
+      if (box && refPopAt !== null) refPop.scrollTop = box.closest('label').offsetTop - refPopAt
+      else if (refPopTop) refPop.scrollTop = refPopTop
+      box?.focus({ preventScroll: true })
+    }
     afterGraphRender(hadFocus)
     // The new list replaces the focused row: the row of the same commit takes the focus again.
     if (rowFocus) graphRowEl(state.graphFocusHash)?.focus({ preventScroll: true })
@@ -2211,10 +2246,14 @@ async function loadGraphRefs(token) {
       request('scm.refs').catch(() => ({ remoteBranches: [], tags: [] }))
     ])
     if (token !== state.token) return
+    const branches = br.branches || []
     state.graphRefs = {
-      branches: (br.branches || []).map((b) => b.name),
+      branches: branches.map((b) => b.name),
+      current: (branches.find((b) => b.current) || {}).name || '',
       remoteBranches: rf.remoteBranches || [],
-      tags: rf.tags || []
+      tags: rf.tags || [],
+      // D30: the branches the current branch holds; an older worker sends none, and the list stays in one group.
+      merged: rf.merged ? { branches: new Set(rf.merged.branches || []), remoteBranches: new Set(rf.merged.remoteBranches || []) } : null
     }
     if (state.graphRefPopOpen) render()
   } catch (e) { /* best effort */ }
@@ -2445,6 +2484,7 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('mousedown', (e) => {
   if (state.graphRepoOpen && !(e.target.closest && e.target.closest('#graphRepoList, #graphRepoPick'))) closeGraphRepo(false)
   if (state.graphLabelsOpen && !(e.target.closest && e.target.closest('#graphLabelsList, .g-more'))) closeGraphLabels()
+  if (state.graphRefPopOpen && !(e.target.closest && e.target.closest('#graphRefPop, [data-act="graphRefToggle"]'))) closeGraphRefs(false)
 }, true)
 if (orca.plugin && typeof orca.plugin.on === 'function') {
   orca.plugin.on('scm.activeRepoChanged', (p) => {
@@ -2863,6 +2903,8 @@ document.addEventListener('keydown', (e) => {
   const busy = !!document.getElementById('cmenu') || !!state.discardAsk || labels || !escapeClosesGraphDetails(e)
   closeMenu()
   closeGraphLabels()
+  // The Refs list closes on Escape; the commit details pane stays (escapeClosesGraphDetails is false while it is open).
+  if (state.graphRefPopOpen) closeGraphRefs(!!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#graphRefPop')))
   if (state.discardAsk) { state.discardAsk = null; render() }
   if (!busy) closeGraphDetails()
 })

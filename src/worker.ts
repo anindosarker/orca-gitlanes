@@ -1072,7 +1072,20 @@ export default function activate(orca: OrcaWorkerApi): void {
       .map((n) => n.replace(/^refs\/remotes\//, ''))
       .slice(0, 500)
     const tags = (await lines(['tag', '--sort=-creatordate'])).slice(0, 500)
-    return { remotes, remoteBranches, tags }
+    // The branches HEAD already holds, so the Commit Graph's Refs list can put them in a group of their own (D30).
+    // An unborn HEAD has no commit to compare with: the field is left out.
+    let merged: { branches: string[]; remoteBranches: string[] } | undefined
+    try {
+      merged = {
+        branches: await lines(['for-each-ref', '--merged=HEAD', '--format=%(refname:short)', 'refs/heads']),
+        remoteBranches: (await lines(['for-each-ref', '--merged=HEAD', '--format=%(refname)', 'refs/remotes']))
+          .filter((n) => !n.endsWith('/HEAD'))
+          .map((n) => n.replace(/^refs\/remotes\//, ''))
+      }
+    } catch {
+      merged = undefined
+    }
+    return { remotes, remoteBranches, tags, ...(merged ? { merged } : {}) }
   })
 
   /** `git clone` next to the current repository (its parent folder), named after the URL; never over an existing folder. */
