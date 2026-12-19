@@ -1385,7 +1385,8 @@ function repoPanel({ store = {}, lang, repos = REPOS3, truncated = false, label 
               if (changed) setTimeout(() => post('scm.activeRepoChanged', { workspaceId: 'w1', active: r.path, id: r.id }), 0)
               return { workspaceId: 'w1', active: r.path, id: r.id, repos: structuredClone(repos), truncated }
             }
-            if (name === 'scm.worktrees') return { worktrees: structuredClone(worktrees) }
+            // `worktrees`: a list, or a function of the request for a list that depends on the repo it names.
+            if (name === 'scm.worktrees') return { worktrees: structuredClone(typeof worktrees === 'function' ? worktrees(input) : worktrees) }
             const h = handlers[name]
             return h ? h(input) : status
           },
@@ -1605,6 +1606,74 @@ const noOnOffKey = (P, label) => {
   await O.click(O.pick())
   check(O.opts().map((o) => o.dataset.path).join('|') === '|app.worktrees/01', 'its list has the repo and its worktree')
   O.win.close()
+}
+// ---- worktree actions in the repo More menu (D25) ----
+{
+  const wt = (path, name, extra = {}) => ({ id: 'w1::' + path, path, name, head: 'a1b2c3d', ...extra })
+  const REPOS2 = [
+    { id: 'w1', path: '', name: 'demo', isRoot: true, worktrees: [] },
+    { id: 'w1::app', path: 'app', name: 'app', isRoot: false, worktrees: [wt('app.worktrees/01', '01', { branch: 'feat/a' }), wt('app.worktrees/02', '02', { branch: 'feat/b' })] }
+  ]
+  // `scm.worktrees` as the worker answers it: the repo or worktree the request names is the current one.
+  const LIST = [
+    { path: '/ws/app', name: 'app', branch: 'main', head: 'aaaaaaa', detached: false, locked: false, isMain: true, workspaceId: null },
+    { path: '/ws/app.worktrees/01', name: '01', branch: 'feat/a', head: 'bbbbbbb', detached: false, locked: true, isMain: false, workspaceId: 'w-01' },
+    { path: '/ws/app.worktrees/02', name: '02', branch: 'feat/b', head: 'ccccccc', detached: false, locked: false, isMain: false, workspaceId: 'w-02' }
+  ]
+  const FOLDER = { 'w1::app': '/ws/app', 'w1::app.worktrees/01': '/ws/app.worktrees/01', 'w1::app.worktrees/02': '/ws/app.worktrees/02' }
+  const worktrees = (input) => LIST.map((w) => ({ ...w, isCurrent: FOLDER[input.workspaceId] === w.path }))
+  const P = repoPanel({ label: 'worktree actions', repos: REPOS2, active: 'app.worktrees/02', worktrees })
+  await P.settle()
+  const more = () => P.click(P.doc.querySelector('#repos .repo-row [data-act="repoMenu"]'))
+  const labels = () => [...P.doc.querySelectorAll('#menu .mi .lbl')].map((e) => e.textContent)
+  const item = (act) => P.doc.querySelector(`#menu [data-menu="${act}"]`)
+  const pickPath = async (path) => { await P.click(P.pick()); await P.click(P.opt(path)); await P.settle() }
+
+  // A linked worktree picked: the More menu holds its actions, Create Worktree in the Worktrees submenu.
+  await more()
+  const linked = labels()
+  check(['Open in Orca', 'Reveal in File Explorer', 'Copy Path', 'Pull', 'Push', 'Sync', 'Fetch', 'Delete Worktree…'].every((t) => linked.includes(t)) && !linked.includes('Unlock Worktree'), 'with a linked worktree picked the More menu lists Open in Orca, Reveal, Copy Path, Pull, Push, Sync, Fetch and Delete Worktree, and no Unlock: ' + linked.join(', '))
+  await P.click(P.doc.querySelector('#menu [data-sub="Worktrees"]'))
+  check(labels().includes('Create Worktree…'), 'and Create Worktree in its Worktrees submenu: ' + labels().join(', '))
+  await P.click(P.doc.querySelector('#menu [data-sub=""]'))
+
+  // Each action sends its request with the picked worktree's id.
+  let n = P.log.length
+  await P.click(item('syncAll'))
+  check(P.after(n, 'scm.sync')[0]?.[1].workspaceId === 'w1::app.worktrees/02' && P.after(n, 'scm.sync')[0]?.[1].action === 'sync', 'Sync sends scm.sync with the picked worktree\'s id: ' + JSON.stringify(P.after(n, 'scm.sync')[0]?.[1]))
+  await more(); n = P.log.length
+  await P.click(P.doc.querySelector('#menu [data-menu="wtAct"][data-do="copyPath"]'))
+  const cp = P.after(n, 'scm.worktreeAction')[0]?.[1]
+  check(cp && cp.workspaceId === 'w1::app.worktrees/02' && cp.path === '/ws/app.worktrees/02' && cp.action === 'copyPath', 'Copy Path sends scm.worktreeAction with the picked worktree\'s id and path: ' + JSON.stringify(cp))
+  await more(); n = P.log.length
+  await P.click(item('openWt'))
+  check(P.after(n, 'scm.worktreeOpen')[0]?.[1].target === 'w-02', 'Open in Orca opens the Orca workspace of the picked worktree: ' + JSON.stringify(P.after(n, 'scm.worktreeOpen')[0]?.[1]))
+
+  // Delete Worktree asks first, removes the picked worktree through its repo, then shows that repo.
+  await more(); n = P.log.length
+  await P.click(item('wtRemove'))
+  check(!P.after(n, 'scm.worktreeAction').length && /Delete the worktree feat\/b/.test(P.menu().textContent), 'Delete Worktree asks first, naming the worktree: ' + P.menu().textContent)
+  await P.click(item('confirmYes')); await P.settle()
+  const rm = P.after(n, 'scm.worktreeAction')[0]?.[1]
+  check(rm && rm.action === 'remove' && rm.path === '/ws/app.worktrees/02' && rm.workspaceId === 'w1::app', 'Delete Worktree removes the picked worktree through its repo: ' + JSON.stringify(rm))
+  check(P.after(n, 'scm.setActiveRepo')[0]?.[1].workspaceId === 'w1::app' && P.after(n, 'scm.status').at(-1)?.[1].workspaceId === 'w1::app', 'after the delete the panel shows the repo of the worktree')
+
+  // A locked linked worktree: Unlock Worktree too, on its own id.
+  await pickPath('app.worktrees/01')
+  await more()
+  check(['Open in Orca', 'Copy Path', 'Unlock Worktree', 'Delete Worktree…'].every((t) => labels().includes(t)), 'with a locked worktree picked the More menu has Unlock Worktree too: ' + labels().join(', '))
+  n = P.log.length
+  await P.click(P.doc.querySelector('#menu [data-menu="wtAct"][data-do="unlock"]'))
+  const ul = P.after(n, 'scm.worktreeAction')[0]?.[1]
+  check(ul && ul.action === 'unlock' && ul.workspaceId === 'w1::app.worktrees/01' && ul.path === '/ws/app.worktrees/01', 'Unlock Worktree unlocks the picked worktree: ' + JSON.stringify(ul))
+
+  // The main checkout picked: no Delete Worktree and no Unlock; its own actions stay.
+  await pickPath('app')
+  await more()
+  const main = labels()
+  check(!main.includes('Delete Worktree…') && !main.includes('Unlock Worktree') && ['Reveal in File Explorer', 'Copy Path', 'Pull', 'Push', 'Sync', 'Fetch'].every((t) => main.includes(t)), 'with the main checkout picked Delete Worktree and Unlock are not in the menu: ' + main.join(', '))
+  check(item('openWt')?.disabled && /Not open in Orca/.test(item('openWt').textContent), 'Open in Orca is greyed out for a checkout Orca has no workspace for')
+  P.win.close()
 }
 console.log(errors.length ? errors.join('\n') : `panel smoke OK (${calls.length} requests)`)
 process.exit(errors.length ? 1 : 0)

@@ -2232,11 +2232,24 @@ function drawRepoMenu(key) {
       (others.length ? '<div class="msep"></div>' + others.map((w) => mi(esc(w.branch || w.name), 'openWt', `data-ws="${esc(w.workspaceId || '')}"`, !w.workspaceId, 'Open')).join('') : '') +
       (others.some((w) => !w.isMain) ? '<div class="msep"></div>' + mi('Delete Worktree…', 'deleteWorktree') : '')
   }
+  // The repo or linked worktree picked in the repo select: the panel works on it, so `scm.worktrees` marks it current.
+  // Pull, Push, Sync, Fetch, Reveal and Copy Path act on it through the panel's id; the rest only show where they apply.
+  const picked = state.worktrees.find((w) => w.isCurrent)
+  const pickedWt = picked && !picked.isMain ? worktreeEntry(state.repoActive) : null
+  const p = picked ? `data-path="${esc(picked.path)}"` : ''
+  const pickedHTML = !picked ? '' :
+    // Open in Orca: not for the workspace Orca shows already; greyed out when Orca has no workspace for it.
+    (picked.workspaceId && state.ws && picked.workspaceId === state.ws.workspaceId ? ''
+      : mi('Open in Orca', 'openWt', `data-ws="${esc(picked.workspaceId || '')}"`, !picked.workspaceId, picked.workspaceId ? '' : 'Not open in Orca', 'open')) +
+    mi('Copy Path', 'wtAct', `${p} data-do="copyPath"`, false, '', 'copy') +
+    (picked.locked ? mi('Unlock Worktree', 'wtAct', `${p} data-do="unlock"`) : '') +
+    // Delete Worktree: only a linked worktree picked in the select, never the main checkout or the workspace folder itself.
+    (pickedWt ? mi('Delete Worktree…', 'wtRemove', `${p} data-name="${esc(picked.branch || picked.name)}" data-repo="${esc(pickedWt.repo.id)}"`, false, '', 'discard') : '')
   const html = key
     ? `<button class="mi" data-menu="sub" data-sub="">${icon('chevR', 'flip')}<b>${esc(key)}</b></button><div class="msep"></div>${SUB[key]}`
-    : mi('Pull', 'pull', '', false, '', 'down') + mi('Push', 'push', '', false, '', 'up') + mi('Clone…', 'cloneRepo', '', false, '', 'copy') + mi('Checkout to…', 'checkoutTo', '', false, '', 'branch') + mi('Fetch', 'fetch', '', false, '', 'refresh') + '<div class="msep"></div>' +
+    : mi('Pull', 'pull', '', false, '', 'down') + mi('Push', 'push', '', false, '', 'up') + mi('Sync', 'syncAll', '', false, '', 'refresh') + mi('Clone…', 'cloneRepo', '', false, '', 'copy') + mi('Checkout to…', 'checkoutTo', '', false, '', 'branch') + mi('Fetch', 'fetch', '', false, '', 'refresh') + '<div class="msep"></div>' +
       ['Commit', 'Changes', 'Pull, Push', 'Branch', 'Remote', 'Stash', 'Tags', 'Worktrees'].map((k) => sub(k, k)).join('') + '<div class="msep"></div>' +
-      mi('Open Repository on Remote', 'openRepoRemote', '', false, '', 'open') + mi('Reveal in File Explorer', 'revealRepo', '', false, '', 'file') + '<div class="msep"></div>' +
+      mi('Open Repository on Remote', 'openRepoRemote', '', false, '', 'open') + mi('Reveal in File Explorer', 'revealRepo', '', false, '', 'file') + pickedHTML + '<div class="msep"></div>' +
       mi('Show Git Output', 'gitOutput', '', false, '', 'file') + mi('Refresh', 'reload', '', false, '', 'refresh')
   openMenu(repoMenuAnchor || document.body, html)
 }
@@ -2433,10 +2446,24 @@ const actions = {
       '<div class="msep"></div>' + mi('Refresh', 'reloadHistoryMenu'))
   },
   // Removing a worktree deletes its folder, so it is asked for once; the branch itself is kept.
+  // `repo`: the worktree picked in the repo select is deleted through its repo, since git cannot remove the worktree it
+  // runs in; the panel then shows that repo.
   wtRemoveAsk(el, anchor) {
-    const { path, name } = el.dataset
+    const { path, name, repo } = el.dataset
     confirmMenu(anchor, `Delete the worktree ${name}? Its folder is removed from disk; the branch is kept. Uncommitted changes block it.`, 'Delete worktree', () =>
-      run(async () => { await req('scm.worktreeAction', { path, action: 'remove' }); state.wtAt = 0; await loadExtras(); toast('Worktree deleted') }), true)
+      run(async () => {
+        await req('scm.worktreeAction', repo ? { workspaceId: repo, path, action: 'remove' } : { path, action: 'remove' })
+        toast('Worktree deleted')
+        const owner = repo && (state.repos || []).find((r) => r.id === repo)
+        if (owner) {
+          const reply = await orca.plugin.request('scm.setActiveRepo', { workspaceId: owner.id })
+          showActiveRepo(reply && typeof reply.active === 'string' ? reply.active : owner.path)
+          // The select drops the deleted worktree.
+          await loadRepos({ force: true })
+          return
+        }
+        state.wtAt = 0; await loadExtras()
+      }), true)
   },
   stashAll(el) { promptMenu(el, 'Stash message (optional)', 'Stash', (message) => mutate('scm.stashPush', { message })) },
   // Opens changed files' diffs in the editor area, as VS Code's "Open All Changes" does.
@@ -3017,6 +3044,9 @@ const menuActions = {
   async openRepoRemote() { await openRemote({ kind: 'repo' }) },
   revealRepo() { const w = state.worktrees.find((x) => x.isCurrent); if (w) run(() => req('scm.worktreeAction', { path: w.path, action: 'reveal' })) },
   openWt(el) { if (el.dataset.ws) { state.wtAt = 0; run(() => req('scm.worktreeOpen', { target: el.dataset.ws })) } },
+  // Copy Path and Unlock Worktree of the More menu, on the repo or worktree picked in the repo select.
+  wtAct(el) { run(async () => { await req('scm.worktreeAction', { path: el.dataset.path, action: el.dataset.do }); if (el.dataset.do === 'copyPath') toast('Path copied'); if (el.dataset.do === 'unlock') { state.wtAt = 0; await loadExtras() } }) },
+  wtRemove(el) { actions.wtRemoveAsk(el, repoMenuAnchor || document.body) },
   cloneRepo() {
     promptMenu(repoMenuAnchor || document.body, 'https://github.com/owner/repo.git', 'Clone next to this repository', (url) =>
       run(async () => { const r = await req('scm.clone', { url }); toast('Cloned to ' + r.path) }))
