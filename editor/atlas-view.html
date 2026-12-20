@@ -163,6 +163,9 @@
   .cmenu button:hover:not([disabled]) { background: var(--hover); }
   .cmenu button[disabled] { opacity: .45; cursor: default; }
   .cmenu button.warn { color: var(--del); } .cmenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  /* The checkout question (D38), in the look of the panel's question: the question, what happens, then the buttons. */
+  .cmenu .ask-q, .cmenu .ask-b { max-width: 300px; padding: 4px 10px; white-space: normal; line-height: 1.4; }
+  .cmenu .ask-q { font-weight: 600; } .cmenu .ask-b { padding-top: 0; color: var(--dim); }
   .split td.mid { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 
   /* ---- pull request page ---- */
@@ -605,6 +608,7 @@ let isComposing = false
 let lastUndoPushAt = 0
 let lastUndoLine = null
 
+const CHECKOUT_BODY = 'The files in this folder change. Changes that are not committed stay; git stops if they would be overwritten.'
 const I18N_ZH = {
   'Line Blame': '逐行 Blame', 'File History': '文件历史', 'Open File': '打开原文', 'Back to HEAD': '回到 HEAD',
   'Earlier change': '上一处修改', 'Open Commit Diff': '打开提交 Diff', 'Copy SHA': '复制 SHA', 'SHA copied.': '已复制 SHA。',
@@ -652,9 +656,15 @@ const I18N_ZH = {
   'Truncated to first 5,000 lines.': '仅显示前 5,000 行。', 'No diff for this file.': '该文件无差异内容。',
   'Switch repository': '切换仓库', 'Repository': '仓库', 'Repositories': '仓库',
   'More than 50 repositories: not all are listed.': '超过 50 个仓库：未全部列出。',
+  Switch: '切换', 'detached HEAD': '分离的 HEAD', 'this folder': '此文件夹',
+  'Switch {folder} from {from} to {to}?': '将 {folder} 从 {from} 切换到 {to}？',
+  'Switch {folder} from {from} to commit {short} (detached)?': '将 {folder} 从 {from} 切换到提交 {short}（分离头指针）？',
+  [CHECKOUT_BODY]: '此文件夹中的文件会随之改变。未提交的更改会保留；如果它们会被覆盖，git 会停止。',
   'Showing blame at': '当前查看版本：', 'Click any line to inspect its commit and walk earlier changes.': '点击任意代码行查看提交详情并逐层往前追溯。'
 }
 const tr = (en) => (state.lang === 'zh' && I18N_ZH[en]) ? I18N_ZH[en] : en
+/** `tr(en)` with each `{key}` filled from `vars`. */
+const trf = (en, vars) => tr(en).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m))
 const filesChangedLabel = (n) => state.lang === 'zh' ? `已更改 ${n} 个文件` : `${n} file${n === 1 ? '' : 's'} changed`
 function resolveLang(setting) {
   if (setting === 'zh-CN') return 'zh'
@@ -3102,6 +3112,52 @@ async function applyEdits(i, action, edits) {
 
 function closeMenu() { document.getElementById('cmenu')?.remove() }
 
+/**
+ * The folder and the current branch a checkout of this tab changes, for the question of D38. Reads only: the repo list
+ * of the tab (or `scm.activeRepo`) and `scm.status`; a read that fails leaves plain words in their place.
+ */
+async function checkoutWhere() {
+  const id = tabRepoId()
+  let folder = '', from = ''
+  if (state.stub.kind === 'graph') {
+    // The repo or linked worktree the graph shows: its own folder name, as in the header's list.
+    const row = graphShownRow()
+    folder = (row && row.entry.name) || state.stub.repoName || ''
+  } else {
+    try {
+      const hit = ((((await request('scm.activeRepo')) || {}).repos) || []).find((e) => e && e.id === id)
+      if (hit && hit.name) folder = hit.name
+    } catch {}
+  }
+  if (!folder && id.includes('::')) folder = id.slice(id.indexOf('::') + 2).split('/').pop()
+  try { const st = await request('scm.status'); from = (st && st.branch) || tr('detached HEAD') } catch { from = 'HEAD' }
+  return { folder: folder || tr('this folder'), from }
+}
+/**
+ * Asks before a checkout (D38), at `x`, `y`: the question, what happens to the files, then `Switch` (focused; Enter on
+ * it confirms) and `Cancel`. Cancel, Escape or a click elsewhere send nothing; Switch runs `go`.
+ */
+function checkoutAsk(x, y, question, go) {
+  closeMenu()
+  const menu = document.createElement('div')
+  menu.className = 'cmenu ask'; menu.id = 'cmenu'
+  menu.setAttribute('role', 'alertdialog'); menu.setAttribute('aria-label', question)
+  menu.innerHTML = `<div class="ask-q">${esc(question)}</div><div class="ask-b">${esc(tr(CHECKOUT_BODY))}</div><hr>` +
+    `<button data-ask="switch">${esc(tr('Switch'))}</button><button data-ask="cancel">${esc(tr('Cancel'))}</button>`
+  document.body.appendChild(menu)
+  menu.style.left = Math.max(6, Math.min(x, window.innerWidth - menu.offsetWidth - 6)) + 'px'
+  menu.style.top = Math.max(6, Math.min(y, window.innerHeight - menu.offsetHeight - 6)) + 'px'
+  menu.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-ask]')
+    if (!b) return
+    closeMenu()
+    if (b.dataset.ask === 'switch') go()
+  })
+  const yes = menu.querySelector('[data-ask="switch"]')
+  yes.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); yes.click() } })
+  yes.focus()
+}
+
 /** Turns the text selection (or, with none, the row under the pointer) into { fileIndex, hunk -> line indexes }. */
 function selectedChanges(target) {
   const found = new Map()
@@ -3174,6 +3230,12 @@ document.addEventListener('contextmenu', (e) => {
           state.graphPrompt = { kind: actName, hash, value: '' }
           render()
           document.getElementById('graphPromptInput')?.focus()
+        } else if (actName === 'checkout') {
+          // D38: the detached checkout asks first.
+          const at = await checkoutWhere()
+          checkoutAsk(e.clientX, e.clientY, trf('Switch {folder} from {from} to commit {short} (detached)?', { folder: at.folder, from: at.from, short: hash.slice(0, 7) }), async () => {
+            try { await request('scm.commitAction', { hash, action: 'checkout' }); toast('OK'); loadGraphData(state.token) } catch (err) { toast(errText(err), true) }
+          })
         } else if (actName.startsWith('reset-')) {
           await request('scm.commitAction', { hash, action: 'reset', mode: actName.slice(6) })
           toast('OK'); loadGraphData(state.token)
@@ -3499,7 +3561,14 @@ document.addEventListener('click', async (e) => {
     if (a === 'mergeCancel') { state.mergeConfirm = false; render(); return }
     if (a === 'updateBranch') { act(() => request('scm.prSetState', { action: 'update' }), 'Branch updated with the base branch.'); return }
     if (a === 'autoOff') { act(() => request('scm.prSetState', { action: 'autoOff' }), 'Auto-merge turned off.'); return }
-    if (a === 'checkout') { act(() => request('scm.prCheckout'), 'Checked out ' + state.pr.pr.head + '.'); return }
+    if (a === 'checkout') {
+      // D38: Checkout asks first, under its button.
+      const r = act_.getBoundingClientRect(), head = state.pr.pr.head
+      const at = await checkoutWhere()
+      checkoutAsk(r.left, r.bottom + 2, trf('Switch {folder} from {from} to {to}?', { folder: at.folder, from: at.from, to: head }), () =>
+        act(() => request('scm.prCheckout'), 'Checked out ' + head + '.'))
+      return
+    }
     if (a === 'merge') {
       const methods = state.tl.methods.length ? state.tl.methods : ['merge']
       const method = methods.includes(state.mergeMethod) ? state.mergeMethod : methods[0]
