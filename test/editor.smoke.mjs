@@ -481,8 +481,28 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(dirty.d.querySelector('[data-act="mergeAsk"]') === null && dirty.d.body.textContent.includes('conflicts that must be resolved'), 'conflicts hide Merge and say why')
   const draftBox = await stateBox({ draft: true }, {}, 'DRAFT')
   check(draftBox.d.querySelector('[data-act="ready"]') !== null && draftBox.d.querySelector('[data-act="mergeAsk"]') === null && draftBox.d.querySelector('[data-act="close"]') !== null, 'a draft offers Ready for review and Close, not Merge')
-  await clean.click('[data-act="checkout"]')
-  check(called(clean, 'scm.prCheckout').length === 1, 'Checkout asks the worker')
+  {
+    // D38: Checkout asks first, in a question under the button, and asks the worker only on Switch.
+    const BODY = 'The files in this folder change. Changes that are not committed stay; git stops if they would be overwritten.'
+    const co = mountPr({ draft: false }, { permission: 'WRITE' }, {
+      'scm.status': () => ({ branch: 'main', upstream: null, ahead: 0, behind: 0, staged: [], changes: [], conflicts: [] }),
+      'scm.activeRepo': () => ({ workspaceId: 'w1', active: '', id: 'w1', repos: [{ id: 'w1', path: '', name: 'demo', isRoot: true }], truncated: false })
+    })
+    await co.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'pr', number: 7 }))
+    const ask = () => co.d.getElementById('cmenu')
+    const key = async (k) => { co.d.activeElement.dispatchEvent(new co.w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); await tick() }
+    await co.click('[data-act="checkout"]')
+    check(called(co, 'scm.prCheckout').length === 0 && ask()?.querySelector('.ask-q')?.textContent === 'Switch demo from main to feat/login?' && ask().textContent.includes(BODY),
+      'Checkout of a pull request shows the question first and asks the worker nothing: ' + (ask() ? ask().textContent : 'no question'))
+    check(co.d.activeElement === ask()?.querySelector('[data-ask="switch"]') && ask().querySelector('[data-ask="switch"]').textContent === 'Switch' && ask().querySelector('[data-ask="cancel"]')?.textContent === 'Cancel',
+      'the question has Switch, focused, and Cancel')
+    await co.click('#cmenu [data-ask="cancel"]')
+    check(called(co, 'scm.prCheckout').length === 0 && !ask(), 'Cancel closes the question and sends nothing')
+    await co.click('[data-act="checkout"]'); await key('Escape')
+    check(called(co, 'scm.prCheckout').length === 0 && !ask(), 'Escape closes the question and sends nothing')
+    await co.click('[data-act="checkout"]'); await co.click('#cmenu [data-ask="switch"]')
+    check(called(co, 'scm.prCheckout').length === 1 && !ask(), 'Switch asks the worker to check the pull request out, once')
+  }
 
   // Someone's own pull request can only be commented on; read-only users cannot merge or edit.
   const own = mountPr({ draft: false }, { author: 'zed', viewer: 'zed' })
@@ -1145,7 +1165,9 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
       'scm.copy': (i) => { copiedTexts.push(i.text); return { copied: true } },
       'scm.branches': () => ({ branches: [{ name: 'main', current: true }, { name: 'topic', current: false }] }),
       'scm.refs': () => ({ remotes: ['origin'], remoteBranches: ['origin/main'], tags: ['v1.0.0'] }),
-      'scm.rebaseOpen': () => ({ opened: true })
+      'scm.rebaseOpen': () => ({ opened: true }),
+      'scm.status': () => ({ branch: 'main', upstream: null, ahead: 0, behind: 0, staged: [], changes: [], conflicts: [] }),
+      'scm.commitAction': () => ({ branch: null, upstream: null, ahead: 0, behind: 0, staged: [], changes: [], conflicts: [] })
     }
   })
   await gr.open(JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true, repoName: 'demo' }))
@@ -1170,6 +1192,33 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(gr.d.querySelector('#cmenu [data-gcm="rebaseFrom"]') !== null, 'Commit Graph row right-click opens full GitLens context menu')
   await gr.click('#cmenu [data-gcm="rebaseFrom"]')
   check(gr.calls.some(([n, i]) => n === 'scm.rebaseOpen' && i.base === H2), 'Interactive Rebase from Parent opens rebase stub from parent commit')
+  {
+    // D38: Checkout Detached asks first and checks the commit out only on Switch.
+    const BODY = 'The files in this folder change. Changes that are not committed stay; git stops if they would be overwritten.'
+    const sent = () => gr.calls.filter(([n, i]) => n === 'scm.commitAction' && i.action === 'checkout')
+    const ask = () => gr.d.getElementById('cmenu')
+    const openAsk = async () => {
+      gr.d.querySelector('.g-row').dispatchEvent(new gr.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))
+      await tick(); await gr.click('#cmenu [data-gcm="checkout"]')
+    }
+    const key = async (k) => { gr.d.activeElement.dispatchEvent(new gr.w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); await tick() }
+    await openAsk()
+    check(sent().length === 0 && ask()?.querySelector('.ask-q')?.textContent === 'Switch demo from main to commit aaaaaaa (detached)?' && ask().textContent.includes(BODY),
+      'Checkout Detached shows the question first and sends nothing: ' + (ask() ? ask().textContent : 'no question'))
+    check(gr.d.activeElement === ask()?.querySelector('[data-ask="switch"]') && ask().querySelector('[data-ask="cancel"]')?.textContent === 'Cancel', 'Switch is focused, Cancel beside it')
+    await gr.click('#cmenu [data-ask="cancel"]')
+    check(sent().length === 0 && !ask(), 'Cancel on Checkout Detached sends nothing')
+    await openAsk(); await key('Escape')
+    check(sent().length === 0 && !ask(), 'Escape on Checkout Detached sends nothing')
+    await openAsk(); await gr.click('#cmenu [data-ask="switch"]')
+    check(sent().length === 1 && sent()[0][1].hash === HASH && !ask(), 'Switch checks the commit out, once')
+    await openAsk(); await key('Enter'); await tick()
+    check(sent().length === 2, 'Enter on Switch confirms')
+    // The Chinese texts are in step with the English ones.
+    const zh = gr.w.eval('I18N_ZH')
+    check(['Switch', 'Switch {folder} from {from} to {to}?', 'Switch {folder} from {from} to commit {short} (detached)?', BODY, 'detached HEAD', 'this folder'].every((k) => zh[k]),
+      'every text of the checkout question has its Chinese text')
+  }
 
   // Interactive hover popover in Commit Graph stays open on hover and copies partial selection.
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))

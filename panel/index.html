@@ -515,6 +515,8 @@
   .msep { margin: 4px -4px; }
   #menu input { padding: 5px 8px; font-size: 12.5px; }
   .consent { padding: 4px 8px 6px; font-size: 12.5px; }
+  .consent .ask-q { font-weight: 600; }
+  .consent .ask-b { margin-top: 4px; color: var(--dim); }
   .commit-split.off .drop { opacity: .45; }
   .commit-split .drop:not([disabled]) { cursor: pointer; }
 
@@ -701,6 +703,7 @@ const WORKTREE_TTL = 15000
 const PR_TTL = 60000 // GitHub is asked about pull requests at most once a minute, plus after any action
 const TOP_MIN = 64, BOTTOM_MIN = 96, DEFAULT_BOTTOM_H = 400
 const BOTTOM_SECTIONS = ['commits', 'searchCompare', 'stashes', 'prs', 'graph', 'explorer']
+const CHECKOUT_BODY = 'The files in this folder change. Changes that are not committed stay; git stops if they would be overwritten.'
 const UI_ZH = {
   Repositories: '仓库', Changes: '更改', 'Staged Changes': '已暂存更改', 'Merge Conflicts': '合并冲突',
   Commits: '提交历史', 'Search & Compare': '搜索与对比', Stashes: '储藏', 'Pull Requests': '拉取请求',
@@ -731,9 +734,16 @@ const UI_ZH = {
   'Publish this branch': '发布当前分支到远端', 'Sync with the remote': '与远端同步',
   'Amend the last commit': '修订上一次提交', 'Resolve conflicts first': '请先解决合并冲突',
   'Switch repository': '切换仓库', 'Repository': '仓库', 'Worktrees': '工作树',
-  'More than 50 repositories: not all are listed.': '超过 50 个仓库：未全部列出。'
+  'More than 50 repositories: not all are listed.': '超过 50 个仓库：未全部列出。',
+  Switch: '切换', 'detached HEAD': '分离的 HEAD',
+  'Switch {folder} from {from} to {to}?': '将 {folder} 从 {from} 切换到 {to}？',
+  'Create {name} from {base} and switch {folder} to it?': '从 {base} 创建 {name}，并将 {folder} 切换到它？',
+  'Switch {folder} from {from} to commit {short} (detached)?': '将 {folder} 从 {from} 切换到提交 {short}（分离头指针）？',
+  [CHECKOUT_BODY]: '此文件夹中的文件会随之改变。未提交的更改会保留；如果它们会被覆盖，git 会停止。'
 }
 const L = (en) => (state.lang === 'zh' && UI_ZH[en]) ? UI_ZH[en] : en
+/** `L(en)` with each `{key}` filled from `vars`. */
+const Lf = (en, vars) => L(en).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m))
 function resolvePanelLang(setting) {
   if (setting === 'zh-CN') return 'zh'
   if (setting === 'en') return 'en'
@@ -1974,7 +1984,7 @@ function renderPrs() {
       `<span class="xmain"><span class="xname"><span class="xt"><span class="dim">#${pr.number}</span> ${esc(pr.title)}</span>${btn('copy', 'Copy link', 'prCopy', `data-url="${esc(pr.url)}"`)}</span>` +
       `<span class="xsub">${esc(pr.author)} · ${esc(pr.head)} → ${esc(pr.base)} · ${esc(ago(Date.parse(pr.updatedAt) / 1000))}</span></span>` +
       `<span class="xmeta">${prStatusHTML(pr)}</span>` +
-      `<span class="acts">${btn('branch', 'Checkout', 'prCheckout', `data-number="${pr.number}"`)}${btn('external', 'Open on GitHub', 'prBrowser', `data-number="${pr.number}"`)}</span></div>`).join('') +
+      `<span class="acts">${btn('branch', 'Checkout', 'prCheckout', `data-number="${pr.number}" data-head="${esc(pr.head)}"`)}${btn('external', 'Open on GitHub', 'prBrowser', `data-number="${pr.number}"`)}</span></div>`).join('') +
       (state.prLoading ? skCards(1) : state.prHasMore[state.prFilter] ? `<button class="prmore" data-act="prMore">Load more</button>` : '') + '</div>'
   }
   setHTML($('prs'), h)
@@ -2127,6 +2137,37 @@ function confirmMenu(anchor, text, label, fn, danger) {
   openMenu(anchor, `<div class="consent">${esc(text)}</div>` + mi(esc(label), 'confirmYes', danger ? 'style="color:var(--orca-destructive,#f48771)"' : '') + mi('Cancel', 'noop'))
 }
 
+/**
+ * Every checkout asks first (D38): the question names the folder and both branches, the line under it says what
+ * happens to the files, then `Switch` (focused; Enter on it confirms) and `Cancel`. Cancel, Escape or a click
+ * elsewhere send nothing.
+ */
+function checkoutAsk(anchor, question, fn) {
+  confirmFn = fn
+  openMenu(anchor, `<div class="consent" role="alert"><div class="ask-q">${esc(question)}</div><div class="ask-b">${esc(L(CHECKOUT_BODY))}</div></div>` +
+    mi(esc(L('Switch')), 'confirmYes', 'data-ask="switch"') + mi(esc(L('Cancel')), 'noop'), (m) => {
+    const yes = m.querySelector('[data-ask="switch"]')
+    // On the button itself, not the menu: the Enter that submitted a branch name never reaches it.
+    yes.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); yes.click() } })
+    yes.focus()
+  })
+}
+/** Asks, then checks out the commit `short` with a detached HEAD. */
+function askCheckoutDetached(anchor, short, fn) {
+  checkoutAsk(anchor, Lf('Switch {folder} from {from} to commit {short} (detached)?', { folder: checkoutFolder(), from: checkoutHead(), short }), fn)
+}
+/** The folder a checkout changes: the linked worktree or repo the panel shows, else the workspace folder. */
+const checkoutFolder = () => { const e = activeRepoEntry(); return (e && e.name) || (state.ws && (state.ws.repo || state.ws.name)) || '' }
+const checkoutHead = () => (state.status && state.status.branch) || L('detached HEAD')
+/** Asks, then switches the folder to the branch `name`. */
+function askSwitch(anchor, name, fn) {
+  checkoutAsk(anchor, Lf('Switch {folder} from {from} to {to}?', { folder: checkoutFolder(), from: checkoutHead(), to: name }), fn)
+}
+/** Asks, then creates the branch `name` from `base` and switches to it. */
+function askCreate(anchor, name, base, fn) {
+  checkoutAsk(anchor, Lf('Create {name} from {base} and switch {folder} to it?', { name, base: base || checkoutHead(), folder: checkoutFolder() }), fn)
+}
+
 async function openRemote(input) {
   try {
     const { url } = await req('scm.remoteLink', input)
@@ -2143,12 +2184,15 @@ function promptMenu(anchor, placeholder, submitLabel, onSubmit, allowEmpty, init
     input.focus()
     if (initial) input.select()
     const go = () => { const v = input.value.trim(); if (v || allowEmpty) { closeMenu(); onSubmit(v) } }
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); if (e.key === 'Escape') closeMenu() })
+    // preventDefault: the Enter never also presses a button of the menu that follows (the checkout question).
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go() } if (e.key === 'Escape') closeMenu() })
     m.querySelector('[data-menu="submit"]').addEventListener('click', go)
   })
 }
 
+let branchMenuAnchor = null
 function branchMenu(anchor) {
+  branchMenuAnchor = anchor
   const s = state.status
   const draw = (filter) => {
     const f = filter.toLowerCase()
@@ -2639,7 +2683,7 @@ const actions = {
   openPr(el) { closePrForm(); run(() => req('scm.prOpen', { number: Number(el.dataset.number) })) },
   prCopy(el) { copyText(el.dataset.url, 'Link') },
   prBrowser(el) { run(() => req('scm.prBrowser', { number: Number(el.dataset.number) })) },
-  prCheckout(el) { mutate('scm.prCheckout', { number: Number(el.dataset.number) }) },
+  prCheckout(el) { const number = Number(el.dataset.number); askSwitch(el, el.dataset.head || '#' + number, () => mutate('scm.prCheckout', { number })) },
   prFilter(el) { state.prFilter = el.dataset.f; render(); void loadPrList(el.dataset.f) },
   copyCmd(el) { copyText(el.dataset.cmd, 'Command') },
   reloadPrs() { void loadPrList(state.prFilter) },
@@ -2647,7 +2691,7 @@ const actions = {
   exploreTab(el) { state.explorerTab = el.dataset.tab; render(); loadExplorer(el.dataset.tab) },
   reloadExplorer() { loadExplorer(state.explorerTab) },
   // A branch row switches to it; a remote branch switches to (or creates) the local branch of that name.
-  exploreCheckout(el) { mutate('scm.checkout', { name: el.dataset.name, create: false }) },
+  exploreCheckout(el) { const name = el.dataset.name; askSwitch(el, name, () => mutate('scm.checkout', { name, create: false })) },
   toggleRemote(el) {
     const name = el.dataset.remote
     state.remoteOpen[name] = !(state.remoteOpen[name] ?? Number(el.dataset.count) <= 30)
@@ -2702,8 +2746,9 @@ const actions = {
       mutate('scm.discard', { paths }, () => { state.selectedFiles = {}; render() }), true)
   },
   reflogBranch(el) {
-    promptMenu(el, 'New branch name', 'Create branch and switch', (name) =>
-      mutate('scm.commitAction', { hash: el.dataset.hash, action: 'branch', name, checkout: true }))
+    const hash = el.dataset.hash
+    promptMenu(el, 'New branch name', 'Create branch and switch', (name) => askCreate(el, name, el.dataset.short || hash.slice(0, 7), () =>
+      mutate('scm.commitAction', { hash, action: 'branch', name, checkout: true })))
   },
   reflogReset(el) {
     const mode = el.dataset.mode || 'soft', hash = el.dataset.hash, short = el.dataset.short || hash.slice(0, 7)
@@ -2798,7 +2843,7 @@ const actions = {
   branchMenu(el) { branchMenu(el) },
   repoMenu(el) { repoMenu(el) },
   newBranch(el) {
-    promptMenu(el, 'New branch name', 'Create branch and switch', (name) => mutate('scm.checkout', { name, create: true }))
+    promptMenu(el, 'New branch name', 'Create branch and switch', (name) => askCreate(el, name, '', () => mutate('scm.checkout', { name, create: true })))
   },
   async sync() {
     const s = state.status
@@ -2896,10 +2941,13 @@ const menuActions = {
       'cherry-pick': `Cherry pick ${short} onto ${branch}?`,
       revert: `Revert ${short} on ${branch}? This adds a new commit that undoes it.`,
       rebase: `Rebase ${branch} onto ${short}? Commits after it are replayed on top.`,
-      checkout: `Check out ${short}? HEAD will be detached.`,
       push: `Push ${branch} up to ${short}? Newer local commits stay unpushed.`,
       reset: mode === 'hard' ? `Hard reset ${branch} to ${short}? Uncommitted changes and later commits are lost.` : `Reset ${branch} to ${short} (${mode})? Later commits are removed from the branch.`
     }[action]
+    if (action === 'checkout') {
+      askCheckoutDetached(commitCtx ? commitCtx.anchor : document.body, short, () => mutate('scm.commitAction', { hash, action }))
+      return
+    }
     confirmMenu(commitCtx ? commitCtx.anchor : document.body, text, action === 'push' ? 'Push' : 'Continue', () => mutate('scm.commitAction', mode ? { hash, action, mode } : { hash, action }), mode === 'hard')
   },
   confirmYes() { if (confirmFn) confirmFn() },
@@ -2932,8 +2980,16 @@ const menuActions = {
   fCopyRel(el) { run(async () => { await req('scm.copyPath', { path: el.dataset.path, relative: true }); toast('Relative path copied') }) },
   fReveal(el) { run(() => req('scm.reveal', { path: el.dataset.path })) },
   fIgnore(el) { mutate('scm.ignore', { path: el.dataset.path }) },
-  branch(el) { mutate('scm.checkout', { name: el.dataset.name, create: false }) },
-  newBranch() { promptMenu($('repos').querySelector('.repo-row') || document.body, 'New branch name', 'Create branch and switch', (name) => mutate('scm.checkout', { name, create: true })) },
+  // The menu that held the row is closed: the question opens at the button that opened the branch list.
+  branch(el) {
+    const name = el.dataset.name, anchor = branchMenuAnchor && branchMenuAnchor.isConnected ? branchMenuAnchor : document.body
+    if (state.status && name === state.status.branch) return // already on it: nothing switches
+    askSwitch(anchor, name, () => mutate('scm.checkout', { name, create: false }))
+  },
+  newBranch() {
+    const anchor = (branchMenuAnchor && branchMenuAnchor.isConnected && branchMenuAnchor) || $('repos').querySelector('.repo-row') || document.body
+    promptMenu(anchor, 'New branch name', 'Create branch and switch', (name) => askCreate(anchor, name, '', () => mutate('scm.checkout', { name, create: true })))
+  },
   pull() { actions.pull() }, push() { actions.push() }, fetch() { actions.fetch() }, reload() { refresh() },
   syncAll() { mutate('scm.sync', { action: 'sync' }) },
   stash() { mutate('scm.stashPush', { message: '' }) },
@@ -2990,7 +3046,7 @@ const menuActions = {
     let refs; try { refs = await req('scm.refs') } catch (e) { fail(e); return }
     const names = [...state.branches.map((b) => b.name), ...refs.remoteBranches, ...refs.tags]
     pickList(anchor, 'Create the branch from which branch or tag?', names, (from) =>
-      promptMenu(anchor, `New branch name (from ${from})`, 'Create branch and switch', (name) => mutate('scm.checkout', { name, create: true, from })), 'Nothing to branch from')
+      promptMenu(anchor, `New branch name (from ${from})`, 'Create branch and switch', (name) => askCreate(anchor, name, from, () => mutate('scm.checkout', { name, create: true, from }))), 'Nothing to branch from')
   },
   renameBranch() { promptMenu(repoMenuAnchor || document.body, 'New name for this branch', 'Rename', (newName) => mutate('scm.branchAction', { action: 'rename', newName })) },
   pickedBranch(el) { if (pickedBranchHandler) pickedBranchHandler(el.dataset.name) },
