@@ -1669,9 +1669,21 @@ const guessLabelKind = (text) => (text === 'HEAD' || text.startsWith('HEAD -> ')
 /** The linked worktrees of the repo the tab shows; the main checkout gets no worktree mark (D26). */
 const linkedWorktrees = () => (state.graphWorktrees || []).filter((w) => w && !w.isMain && typeof w.path === 'string')
 /**
+ * The checkout the tab shows, when its HEAD is detached at commit `hash` (D35): the entry of the worktree list (the main
+ * checkout or a linked worktree) detached there. When more than one is detached at that commit, the row of the repo
+ * select the tab shows picks it: a worktree row by its folder name, a repo row the main checkout. Null when none is.
+ */
+function shownDetachedCheckout(hash) {
+  const at = (state.graphWorktrees || []).filter((w) => w && w.detached && w.head === hash && typeof w.path === 'string')
+  if (at.length < 2) return at[0] || null
+  const row = graphShownRow()
+  if (!row) return null
+  return row.kind === 'wt' ? at.find((w) => !w.isMain && w.name === row.entry.name) || null : at.find((w) => w.isMain) || null
+}
+/**
  * Every label of a commit as `{ name, kind, wt? }`: the current branch, local branches, the worktrees with a detached
  * HEAD, remote branches, tags, the others. `wt` is the linked worktree a branch is checked out in, or the worktree of a
- * `worktree` chip (D26).
+ * `worktree` chip (D26), or the linked worktree the tab shows on its detached `HEAD` chip (D35).
  */
 function graphLabels(c) {
   const kinds = Array.isArray(c.refKinds) ? c.refKinds : []
@@ -1686,7 +1698,12 @@ function graphLabels(c) {
     const wt = (l.kind === 'head' || l.kind === 'local') && wts.find((w) => !w.detached && w.branch === l.name)
     if (wt) l.wt = wt
   }
-  for (const w of wts) if (w.detached && w.head === c.hash) labels.push({ name: String(w.name || ''), kind: 'worktree', wt: w })
+  // D35: the detached HEAD of the checkout the tab shows stays the filled `HEAD` chip; when that checkout is a linked
+  // worktree, the chip gets its worktree part and the worktree's own dim chip is not drawn.
+  const head = labels.find((l) => l.kind === 'head' && l.name === 'HEAD')
+  const own = head ? shownDetachedCheckout(c.hash) : null
+  if (own && !own.isMain) head.wt = own
+  for (const w of wts) if (w.detached && w.head === c.hash && w !== own) labels.push({ name: String(w.name || ''), kind: 'worktree', wt: w })
   return labels.map((l, i) => [l, i]).sort((a, b) => LABEL_ORDER[a[0].kind] - LABEL_ORDER[b[0].kind] || a[1] - b[1]).map(([l]) => l)
 }
 // The icon of a chip: a branch for the current and the local branches, a cloud for a remote branch, a tag, a dot for others.
