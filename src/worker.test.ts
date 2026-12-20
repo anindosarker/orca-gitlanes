@@ -906,3 +906,44 @@ test('a linked worktree folder inside the workspace folder is no repo: it is lis
     rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('scm.repos with worktrees: true gives the upstream of a worktree branch, and scm.log reads both as refs (D37)', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-wt-upstream-'))
+  try {
+    const ws = join(base, 'ws')
+    const a = join(ws, 'a')
+    nestedRepo(a, 'main')
+    const remote = join(base, 'remote.git')
+    sh(base, 'init', '-q', '--bare', remote)
+    sh(a, 'remote', 'add', 'origin', remote)
+    // `feat-1` tracks `origin/feat-1`, which is one commit ahead of it.
+    const wt1 = join(ws, 'a.worktrees', '01')
+    sh(a, 'worktree', 'add', '-q', '-b', 'feat-1', wt1)
+    writeFileSync(join(wt1, 'g.txt'), 'two\n')
+    sh(wt1, 'add', 'g.txt')
+    sh(wt1, 'commit', '-q', '-m', 'pushed')
+    sh(wt1, 'push', '-q', '-u', 'origin', 'feat-1')
+    sh(wt1, 'reset', '-q', '--hard', 'HEAD~1')
+    // A branch with no upstream, and a detached HEAD.
+    sh(a, 'worktree', 'add', '-q', '-b', 'feat-2', join(ws, 'a.worktrees', '02'))
+    sh(a, 'worktree', 'add', '-q', '--detach', join(ws, 'a.worktrees', '03'))
+    const worker = await mountWorker(main, { host: activeHost(ws) })
+
+    const reply = await worker.request('scm.repos', { workspaceId: 'w1', summary: false, worktrees: true })
+    const by = Object.fromEntries((reply.repos[0]!.worktrees || []).map((w) => [w.name, w]))
+    assert.equal(by['01']!.upstream, 'origin/feat-1')
+    assert.equal(by['02']!.branch, 'feat-2')
+    assert.equal('upstream' in by['02']!, false)
+    assert.equal(by['03']!.branch, undefined)
+    assert.equal('upstream' in by['03']!, false)
+
+    // The graph's worktree filter sends the branch and its upstream: the commit only the upstream has shows too.
+    const subjects = async (refs: string[]) =>
+      (await worker.request('scm.log', { workspaceId: 'w1::a', limit: 30, skip: 0, all: false, refs })).commits.map((c) => c.subject)
+    assert.deepEqual(await subjects(['feat-1']), ['init'])
+    assert.deepEqual(await subjects(['feat-1', 'origin/feat-1']), ['pushed', 'init'])
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})

@@ -1386,7 +1386,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   // worktree pick filters the graph to that worktree's branch; the active repo, and so the panel, stays.
   {
     const WTS = {
-      '': [{ id: 'w1::wt-feat', path: 'wt-feat', name: 'wt-feat', branch: 'feat', head: 'bbbbbbb' }],
+      '': [{ id: 'w1::wt-feat', path: 'wt-feat', name: 'wt-feat', branch: 'feat', head: 'bbbbbbb', upstream: 'origin/feat' }],
       'orca-plugin': [{ id: 'w1::orca-plugin@hot', path: 'orca-plugin@hot', name: 'hot', head: 'ccccccc' }]
     }
     // The same history in each folder; HEAD is the branch of the folder the graph is read in. The whole graph has three
@@ -1425,7 +1425,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     await x.key(x.d.activeElement, 'Enter')
     let wl = x.after(m, 'scm.log').at(-1)?.[1]
     check(!x.after(m, 'scm.setActiveRepo').length && x.worker.active === '', 'D37: a worktree pick sends no scm.setActiveRepo, the active repo stays: ' + JSON.stringify(x.after(m, 'scm.setActiveRepo')))
-    check(wl?.workspaceId === 'w1' && JSON.stringify(wl.refs) === '["feat"]' && wl.all === false, 'D37: a worktree pick sends scm.log with that worktree\'s branch as the only ref: ' + JSON.stringify(wl))
+    check(wl?.workspaceId === 'w1' && JSON.stringify(wl.refs) === '["feat","origin/feat"]' && wl.all === false, 'D37: a worktree pick sends scm.log with that worktree\'s branch and its upstream as the refs: ' + JSON.stringify(wl))
     check(rowsN() === 1 && count() === 'Worktree wt-feat · feat · 1 commit', 'D37: the graph shows fewer rows and the line over the list names the worktree: ' + count())
     check(x.d.querySelector('.g-row .g-badge.head.filled')?.textContent === 'main', 'the current branch chip stays the one of the repo: ' + x.d.querySelector('.g-row .g-badge.filled')?.textContent)
     check(!x.list() && x.pick()?.textContent === 'demo' && x.d.activeElement === x.pick(), 'the select names the repo of the worktree and keeps the focus')

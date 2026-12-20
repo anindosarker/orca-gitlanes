@@ -417,18 +417,29 @@ export default function activate(orca: OrcaWorkerApi): void {
     const known = new Set(scan.paths)
     const lists = await mapLimit(scan.paths, 8, async (p) => {
       const cwd = p ? nestedFolder(ws.path, p) : ws.path
-      if (!cwd) return { mine: '', listed: [] }
+      if (!cwd) return { mine: '', listed: [], upstreams: new Map<string, string>() }
       try {
-        return { mine: realPathOf(cwd), listed: parseWorktreeList((await git(cwd, ['worktree', 'list', '--porcelain'])).stdout) }
+        const listed = parseWorktreeList((await git(cwd, ['worktree', 'list', '--porcelain'])).stdout)
+        // The upstream of each local branch, for the graph's worktree filter (D37): one read for the repo, and only
+        // when it has a linked worktree on a branch.
+        const upstreams = new Map<string, string>()
+        if (listed.some((w, i) => i > 0 && w.branch)) {
+          const refs = await git(cwd, ['for-each-ref', '--format=%(refname)%09%(upstream:short)', 'refs/heads'], [0, 1, 128])
+          for (const line of refs.stdout.split('\n')) {
+            const [ref, up] = line.split('\t')
+            if (ref && up && ref.startsWith('refs/heads/')) upstreams.set(ref.slice('refs/heads/'.length), up.trim())
+          }
+        }
+        return { mine: realPathOf(cwd), listed, upstreams }
       } catch {
-        return { mine: '', listed: [] }
+        return { mine: '', listed: [], upstreams: new Map<string, string>() }
       }
     })
     const byRepo = new Map<string, RepoWorktree[]>()
     const folders = new Map<string, string>()
     scan.paths.forEach((repo, i) => {
       const rows: RepoWorktree[] = []
-      const { mine, listed } = lists[i]!
+      const { mine, listed, upstreams } = lists[i]!
       for (const w of listed) {
         if (w.bare || w.prunable) continue
         const real = realPathOf(w.path)
@@ -437,7 +448,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         const key = isRepoPathShape(inside) ? inside : `${repo}@${worktreeAdminName(w.path)}`
         if (known.has(key) || folders.has(key)) continue
         folders.set(key, w.path)
-        rows.push({ id: makeRepoId(ws.id, key), path: key, name: basename(w.path), head: w.head.slice(0, 7), ...(w.branch ? { branch: w.branch } : {}) })
+        const upstream = w.branch ? upstreams.get(w.branch) : undefined
+        rows.push({ id: makeRepoId(ws.id, key), path: key, name: basename(w.path), head: w.head.slice(0, 7), ...(w.branch ? { branch: w.branch } : {}), ...(upstream ? { upstream } : {}) })
       }
       if (rows.length) byRepo.set(repo, rows)
     })

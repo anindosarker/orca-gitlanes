@@ -573,8 +573,8 @@ const freshAtlas = () => ({
   // What the list on screen was read for (D29): `{ query, refs, all }` of the load that gave it, or null.
   graphListScope: null,
   graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphPrompt: null,
-  // The worktree the graph is filtered to (D37): `{ id, folder, label, ref }` of a worktree picked in the tab's repo
-  // select, or null. Its `ref` is the one picked ref; a change of the refs or the scope drops it.
+  // The worktree the graph is filtered to (D37): `{ id, folder, label, refs }` of a worktree picked in the tab's repo
+  // select, or null. `refs` are its branch and upstream (or its HEAD hash); a change of the refs or the scope drops it.
   graphWt: null,
   // The open menu of the top bar (D32): 'branches', 'settings' or null.
   graphMenu: null,
@@ -2554,12 +2554,12 @@ function switchGraphRepo(id, reload, wt) {
 }
 /**
  * Filters the graph to the worktree `w` (an entry of `scm.repos` with `worktrees: true`), with no load (D37): the refs
- * filter gets its branch, or the hash of its detached HEAD, as the one ref.
+ * filter gets its branch and the branch's upstream, when it has one, or the hash of its detached HEAD.
  */
 function setGraphWt(w) {
-  const ref = w.branch || w.head
-  state.graphWt = { id: w.id, folder: String(w.name || ''), label: w.branch || 'detached @' + w.head, ref }
-  state.graphSelectedRefs = [ref]
+  const refs = w.branch ? [w.branch, ...(typeof w.upstream === 'string' && w.upstream ? [w.upstream] : [])] : [w.head]
+  state.graphWt = { id: w.id, folder: String(w.name || ''), label: w.branch || 'detached @' + w.head, refs }
+  state.graphSelectedRefs = refs.slice()
   state.graphRefPopOpen = false
   state.graphMenu = null
 }

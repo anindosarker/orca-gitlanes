@@ -35,6 +35,8 @@ export interface RepoWorktree {
   readonly branch?: string
   /** The short id of its `HEAD` commit. */
   readonly head: string
+  /** The upstream of its branch, such as `origin/feat` (D37); left out when the branch has none or `HEAD` is detached. */
+  readonly upstream?: string
 }
 
 export interface ReposRequest {
