@@ -2,7 +2,7 @@
 
 All notable changes are listed here.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-20
 
 ### Changed
 - **Checkout Asks First**: every checkout asks before it switches, in a question with the folder and both branches, such as `Switch shadcn-react-table from claude/review to v0.9/home-version-label?`, then `The files in this folder change. Changes that are not committed stay; git stops if they would be overwritten.`, with `Switch` (focused; Enter switches) and `Cancel` (Escape is Cancel). It asks for a pick in the panel's branch list, a branch row of the Explorer, Checkout of a pull request in the panel and in its tab, Checkout Commit… of the panel's commit list, and Checkout Detached in the context menu of a Commit Graph row (`Switch <folder> from <branch> to commit <hash> (detached)?`); "Create new branch…", Create Branch From… and a new branch from the reflog ask after the name (`Create <name> from <base> and switch <folder> to it?`). A pick of the current branch does nothing. The texts are in Chinese too.
