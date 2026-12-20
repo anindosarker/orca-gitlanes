@@ -14,25 +14,25 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "An Orca window with the GitLanes Commit Graph of the repository web: commit lanes, a Branches / Tags column and the Repositories select in the sidebar."
+    "alt": "GitLanes: every Git repo in your workspace, one graph away. The Commit Graph with worktree, branch and tag chips, and the repo select with repos and worktrees."
   },
   "screenshots": [
     {
       "path": "assets/screenshots/commit-graph.png",
-      "alt": "The GitLanes Commit Graph tab: commit lanes, a Branches / Tags column with branch and tag chips, and the details of the selected commit.",
-      "caption": "Branch and tag names in a column of their own, beside the commit lanes.",
+      "alt": "The Commit Graph in dark mode: commit lanes and a Branches / Tags column with the filled current branch, worktree, branch, remote and tag chips.",
+      "caption": "Every branch, worktree and tag at a glance, in a column of their own beside the commit lanes.",
       "theme": "dark"
     },
     {
       "path": "assets/screenshots/repositories.png",
-      "alt": "The GitLanes sidebar with the Repositories select open: the workspace folder acme and its nested repositories web, api and docs.",
-      "caption": "Every Git repository inside the workspace folder, one click away.",
+      "alt": "The repo select of the Commit Graph open: the workspace folder acme, its nested repos api, docs and web, and the worktrees of api and web under them.",
+      "caption": "Every repo and worktree in the folder, one pick away.",
       "theme": "dark"
     },
     {
       "path": "assets/screenshots/with-message.png",
-      "alt": "The GitLanes Commit Graph in light mode, with branch names before each message and the commit details pane open on a diff.",
-      "caption": "Or keep the names with the message, and read a commit beside the graph.",
+      "alt": "The Commit Graph in light mode, with the chips before each message and the commit details pane open on its changed files and a diff.",
+      "caption": "Read a commit beside the graph: its message, its files and their diff.",
       "theme": "light"
     }
   ],

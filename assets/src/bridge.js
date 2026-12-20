@@ -46,7 +46,18 @@
       if (typeof id === 'string' && id.startsWith(ws.id + '::')) return id.slice(ws.id.length + 2)
       return null
     }
-    const repoOf = (path) => D.REPOS.find((r) => r.path === path) || D.REPOS[0]
+    // A linked worktree outside the workspace folder has the path `<repo path>@<folder name>`, as the worker gives it;
+    // its history is the one of its repo.
+    const repoPathOf = (path) => (path.includes('@') ? path.slice(0, path.indexOf('@')) : path)
+    const repoOf = (path) => D.REPOS.find((r) => r.path === repoPathOf(path)) || D.REPOS[0]
+    const known = (path) => D.REPOS.some((r) => r.path === path) || D.linkedWorktrees(repoPathOf(path)).some((w) => `${repoPathOf(path)}@${w.name}` === path)
+    /** The linked worktrees of a repo as `scm.repos` lists them under the repo (D21, D33). */
+    const repoWorktrees = (path) => D.linkedWorktrees(path).map((w) => ({
+      id: repoId(`${path}@${w.name}`), path: `${path}@${w.name}`, name: w.name, head: w.head.slice(0, 7), ...(w.branch ? { branch: w.branch } : {})
+    }))
+    /** The main checkout and the linked worktrees of a repo as `scm.log` gives them with `worktrees: true` (D26). */
+    const graphWorktrees = (path) => [{ path: ws.path + (path ? '/' + path : ''), name: path ? repoOf(path).name : ws.folder, branch: 'main', head: D.history(path).head, detached: false, isMain: true }]
+      .concat(D.linkedWorktrees(path).map((w) => ({ path: w.path, name: w.name, branch: w.branch, head: w.head, detached: w.detached, isMain: false })))
     const entries = () => D.REPOS.map((r) => ({ id: repoId(r.path), path: r.path, name: r.name, isRoot: r.path === '' }))
     const activeReply = () => ({ workspaceId: ws.id, active, id: repoId(active), repos: entries(), truncated: false })
 
@@ -93,11 +104,12 @@
       'scm.repos': (path, input) => {
         if (typeof input.active === 'string' && D.REPOS.some((r) => r.path === input.active)) setActive(input.active)
         const repos = entries().map((e) => (input.summary === false ? e : { ...e, branch: 'main', changes: D.status(e.path).changes.length }))
+          .map((e) => (input.worktrees === true ? { ...e, worktrees: repoWorktrees(e.path) } : e))
         return { repos, truncated: false, active }
       },
       'scm.activeRepo': () => activeReply(),
       'scm.setActiveRepo': (path) => {
-        if (!D.REPOS.some((r) => r.path === path)) throw new Error('Unknown repository.')
+        if (!known(path)) throw new Error('Unknown repository.')
         setActive(path)
         return activeReply()
       },
@@ -111,7 +123,7 @@
         // As the worker: the lanes of a later page are laid out over the whole list above it.
         const shown = list.slice(0, skip + limit)
         const graph = D.layoutGraph(shown).slice(skip)
-        const reply = { commits: shown.slice(skip).map(logItem), graph }
+        const reply = { commits: shown.slice(skip).map(logItem), graph, ...(input.worktrees === true ? { worktrees: graphWorktrees(path) } : {}) }
         if (skip > 0 && holdMore) return new Promise((done) => held.push(() => done(reply)))
         return reply
       },
@@ -135,7 +147,7 @@
       // The main checkout, which Orca shows, then the linked worktrees of the repo, which no Orca workspace opens.
       'scm.worktrees': (path) => ({
         worktrees: [{ path: ws.path + (path ? '/' + path : ''), name: ws.worktree, branch: 'main', head: D.history(path).head.slice(0, 7), detached: false, locked: false, isMain: true, isCurrent: true, workspaceId: ws.id, changes: D.status(path).changes.length }]
-          .concat(D.linkedWorktrees(path).map((w) => ({ ...w, head: (D.resolveRef(path, w.branch) || D.history(path).head).slice(0, 7), detached: false, locked: false, isMain: false, isCurrent: false, workspaceId: null })))
+          .concat(D.linkedWorktrees(path).map((w) => ({ ...w, branch: w.branch, head: w.head.slice(0, 7), locked: false, isMain: false, isCurrent: false, workspaceId: null })))
       }),
       'scm.prCurrent': (path) => ({ supported: true, repo: 'acme/' + repoOf(path).name, head: 'main', pr: null, canCreate: false }),
       'scm.prList': (path) => ({ repo: 'acme/' + repoOf(path).name, prs: [], hasMore: false }),
@@ -193,7 +205,9 @@
             const h = handlers[name]
             // A request the demo does not know: an empty answer, never an error text on the page.
             if (!h) return {}
-            return h(path === null ? '' : path, args)
+            const p = path === null ? '' : path
+            // A worktree of a repo reads the data of its repo; only the pick keeps the worktree's own path.
+            return h(name === 'scm.setActiveRepo' ? p : repoPathOf(p), args)
           }),
           on(name, fn) {
             events.push({ name, fn, clone })

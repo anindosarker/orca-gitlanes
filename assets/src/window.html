@@ -2,11 +2,12 @@
 <!--
   A drawing of one Orca window with the two real pages of GitLanes in it, fed with the made-up data of demo-data.mjs:
   editor/atlas-view.html (the Commit Graph tab) in the editor area and panel/index.html in the right sidebar. Both are
-  loaded unchanged; each frame gets bridge.js and the --orca-* variables before its own script runs.
+  loaded unchanged; each frame gets bridge.js and the --orca-* variables before its own script runs (stage.mjs).
 
-  Query: ?scene=<cover|commit-graph|repositories|with-message|demo>&theme=<dark|light>&frame=<n>
-  When the scene is drawn, the title of this page is `ready`. Served over HTTP by render.mjs (a frame reads its page
-  with fetch, which a file:// page cannot).
+  Query: ?scene=<commit-graph|repositories|with-message|demo>&theme=<dark|light>&frame=<n>
+  A screenshot scene is framed as Tint's store images are (D31): the gradient background, a headline at the top and the
+  window below it. The demo GIF is the window alone. When the scene is drawn, the title of this page is `ready`. Served
+  over HTTP by render.mjs (a frame reads its page with fetch, which a file:// page cannot).
 -->
 <html>
 <head>
@@ -18,6 +19,17 @@
   html, body { overflow: hidden; font-family: -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; }
   body { position: relative; background: var(--canvas); color: var(--fg); }
   .win { position: absolute; inset: 0; display: grid; grid-template-rows: 40px 1fr 24px; background: var(--canvas); }
+  /* The frame of a screenshot (D31): a gradient with soft glows in the lane colors, the headline, the window below. */
+  body.framed.dark { background: radial-gradient(1200px 800px at 70% 65%, #17171e 0%, #0c0c0f 60%, #070709 100%); }
+  body.framed.light { background: radial-gradient(1200px 800px at 60% 60%, #f6f6f9 0%, #e8e8ee 65%, #dedee6 100%); }
+  .glow { position: absolute; border-radius: 50%; filter: blur(130px); opacity: .26; }
+  body.light .glow { opacity: .2; }
+  .headline { position: absolute; left: 62px; top: 44px; font: 800 52px/1.1 -apple-system, "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+              letter-spacing: -1.6px; color: #f4f4f5; white-space: nowrap; }
+  body.light .headline { color: #111114; }
+  body.framed .win { left: 60px; top: 146px; right: auto; bottom: auto; width: 1480px; height: 814px; border-radius: 12px; overflow: hidden;
+                     box-shadow: 0 40px 90px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.09); }
+  body.framed.light .win { box-shadow: 0 40px 90px rgba(0,0,0,.16), 0 0 0 1px rgba(0,0,0,.09); }
   /* The title bar: the traffic lights over the left sidebar, then the tabs of the editor area. */
   .top { display: grid; grid-template-columns: var(--lead-w) 1fr var(--right-w); background: var(--canvas); border-bottom: 1px solid var(--strip); }
   .lead { display: flex; align-items: center; gap: 8px; padding-left: 14px; background: var(--left); border-right: 1px solid var(--strip); }
@@ -50,6 +62,7 @@
   .editor { background: var(--editor); }
   .right { background: var(--right); border-left: 1px solid var(--strip); }
   iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: transparent; }
+  .rtop.hidden, .right.hidden { visibility: hidden; border: 0; padding: 0; }
   .bar { display: flex; align-items: center; gap: 16px; padding: 0 12px; font-size: 11.5px; color: var(--muted-fg); background: var(--canvas); border-top: 1px solid var(--strip); }
   .bar span { display: flex; align-items: center; gap: 5px; }
   .bar svg { width: 12px; height: 12px; }
@@ -59,72 +72,48 @@
 <body>
 <script type="module">
 import * as D from './demo-data.mjs'
+import { ICON, LANES, EDITOR_URL, PANEL_URL, setChrome, startWorker, loadPage, driver, sleep, until, click } from './stage.mjs'
 
 const q = new URLSearchParams(location.search)
-const scene = q.get('scene') || 'cover'
+const scene = q.get('scene') || 'commit-graph'
 const frameNo = Number(q.get('frame') || 0)
 const gif = scene === 'demo'
 const theme = q.get('theme') === 'light' ? 'light' : 'dark'
 const [W, H] = gif ? [960, 600] : [1600, 1000]
 
-// The --orca-* variables Orca sets on a plugin page, and the colors of the window around them (Orca's own tokens).
-const ORCA = {
-  dark: {
-    background: '#0a0a0a', foreground: '#f0f0f0', card: '#171717', 'card-foreground': '#f0f0f0', popover: '#171717', 'popover-foreground': '#f0f0f0',
-    primary: '#e5e5e5', 'primary-foreground': '#171717', secondary: '#262626', 'secondary-foreground': '#f0f0f0', muted: '#262626',
-    'muted-foreground': '#acacac', accent: '#404040', 'accent-foreground': '#f0f0f0', destructive: '#f87171', border: '#272727', input: '#3a3a3a',
-    ring: '#737373', 'editor-surface': '#1e1e1e', 'floating-border': '#383838', 'menu-separator': '#2f2f2f', radius: '0.625rem'
-  },
-  light: {
-    background: '#ffffff', foreground: '#0a0a0a', card: '#ffffff', 'card-foreground': '#0a0a0a', popover: '#ffffff', 'popover-foreground': '#0a0a0a',
-    primary: '#171717', 'primary-foreground': '#fafafa', secondary: '#f5f5f5', 'secondary-foreground': '#171717', muted: '#f5f5f5',
-    'muted-foreground': '#696969', accent: '#f5f5f5', 'accent-foreground': '#171717', destructive: '#dc2626', border: '#e5e5e5', input: '#e5e5e5',
-    ring: '#a1a1a1', 'editor-surface': '#ffffff', 'floating-border': '#dbdbdb', 'menu-separator': '#ededed', radius: '0.625rem'
-  }
-}[theme]
-const FONTS = '--orca-font-sans:-apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;--orca-font-mono:"SF Mono",Menlo,monospace;'
-const CHROME = {
-  dark: { canvas: '#111111', left: '#1c1c1c', right: '#0a0a0a', editor: '#0a0a0a', fg: '#f0f0f0', 'muted-fg': '#acacac', strip: '#262626',
-    'tab-active': '#2a2a2a', field: '#262626', 'card-on': '#2c2c2c', 'card-border': '#3a3a3a' },
-  light: { canvas: '#f5f5f5', left: '#f5f5f5', right: '#ffffff', editor: '#ffffff', fg: '#0a0a0a', 'muted-fg': '#696969', strip: '#e5e5e5',
-    'tab-active': '#e6e6e6', field: '#ebebeb', 'card-on': '#ffffff', 'card-border': '#e0e0e0' }
-}[theme]
+// What each scene sets: the stored values of the pages, whether a sidebar of the window is closed (`noLeft`, `noRight`:
+// the Commit Graph tab is wider, so the file names of the details pane and the chips of the With message layout show
+// whole), and the headline of a framed screenshot (D31): the gradient background, the headline at the top, the window
+// below it. The Branches / Tags column of commit-graph is wide enough for every chip of the main row.
+// The sidebar's lower part (bottomHeight 364) is a little taller than the room left under the upper part, so the
+// Commits list ends between two rows.
+const SCENES = {
+  'commit-graph': { headline: 'Every branch, worktree and tag at a glance', noLeft: true, store: { graphRefLayout: 'column', graphRefWidth: 360, bottomHeight: 364 } },
+  repositories: { headline: 'Every repo and worktree in the folder', store: { graphRefLayout: 'column', graphRefWidth: 300, bottomHeight: 364 } },
+  'with-message': { headline: 'Read a commit beside the graph', noLeft: true, noRight: true, store: { graphRefLayout: 'message', graphRefWidth: 220, diffMode: 'inline', bottomHeight: 300 } },
+  demo: { noLeft: true, store: { graphRefLayout: 'column', graphRefWidth: 150, bottomHeight: 120 } }
+}
+const setup = SCENES[scene]
+if (!setup) throw new Error('unknown scene ' + scene)
+const framed = !!setup.headline
 const root = document.documentElement.style
 root.width = W + 'px'
 root.height = H + 'px'
 document.body.style.cssText = `width:${W}px;height:${H}px`
-for (const [k, v] of Object.entries(CHROME)) root.setProperty('--' + k, v)
-
-// The stored values of the scene: the layout of branch and tag names, the width of their column, the height of the
-// lower part of the panel. `noLeft`: the left sidebar is closed, so the Commit Graph tab is wider (the two scenes with
-// the commit details pane, so its file names and the chips of the With message layout show whole).
-const SCENES = {
-  cover: { store: { graphRefLayout: 'column', graphRefWidth: 220, bottomHeight: 330 } },
-  'commit-graph': { noLeft: true, store: { graphRefLayout: 'column', graphRefWidth: 160, diffMode: 'inline', bottomHeight: 330 } },
-  repositories: { store: { graphRefLayout: 'column', graphRefWidth: 220, bottomHeight: 330 } },
-  'with-message': { noLeft: true, store: { graphRefLayout: 'message', graphRefWidth: 220, diffMode: 'inline', bottomHeight: 330 } },
-  demo: { noLeft: true, store: { graphRefLayout: 'column', graphRefWidth: 150, bottomHeight: 120 } }
-}
-const setup = SCENES[scene] || SCENES.cover
+document.body.classList.toggle('framed', framed)
+document.body.classList.add(theme)
+setChrome(theme)
 // A window with the left sidebar closed, as Orca shows it: the traffic lights, then the tabs. The demo GIF is a smaller window.
 root.setProperty('--left-w', setup.noLeft ? '0px' : '208px')
 root.setProperty('--lead-w', setup.noLeft ? '76px' : '208px')
-root.setProperty('--right-w', gif ? '300px' : '380px')
-// The panel keeps a snapshot in localStorage; each render starts without one.
-try { localStorage.clear() } catch (e) { /* no storage: nothing to clear */ }
-const worker = GitLanesDemo.worker = GitLanesDemo.createWorker(D, {
-  active: 'web',
-  store: { ...setup.store, ['active:' + D.WORKSPACE.id]: 'web', avatarPhotos: 'no' }
-})
+root.setProperty('--right-w', setup.noRight ? '0px' : gif ? '300px' : '380px')
+const worker = startWorker(D, 'web', setup.store)
 
-const ICON = {
-  term: '<svg viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>',
-  branch: '<svg viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>',
-  files: '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>',
-  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',
-  check: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>',
-  folder: '<svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
-  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>'
+// The frame of a screenshot: soft glows in the lane colors and the headline.
+const glows = [[LANES[0], 1180, 640, 520], [LANES[1], 560, 760, 460], [LANES[3], 40, 520, 420], [LANES[2], 1300, -160, 380]]
+if (framed) {
+  document.body.insertAdjacentHTML('beforeend', glows.map(([c, x, y, d]) => `<i class="glow" style="left:${x}px;top:${y}px;width:${d}px;height:${d}px;background:${c}"></i>`).join('') +
+    `<h1 class="headline">${setup.headline}</h1>`)
 }
 document.body.insertAdjacentHTML('beforeend', `<div class="win">
   <div class="top">
@@ -133,7 +122,7 @@ document.body.insertAdjacentHTML('beforeend', `<div class="win">
       <span class="tab">${ICON.term}Terminal</span>
       <span class="tab on">${ICON.branch}Commit Graph _ acme.gitlanes<span class="x">×</span></span>
     </div>
-    <div class="rtop"><span class="rtabs"><span>${ICON.files}</span><span>${ICON.search}</span><span class="on">${ICON.branch}</span><span>${ICON.check}</span></span><span class="name">GitLanes</span></div>
+    <div class="rtop${setup.noRight ? ' hidden' : ''}"><span class="rtabs"><span>${ICON.files}</span><span>${ICON.search}</span><span class="on">${ICON.branch}</span><span>${ICON.check}</span></span><span class="name">GitLanes</span></div>
   </div>
   <div class="mid">
     <div class="side${setup.noLeft ? ' hidden' : ''}">
@@ -142,79 +131,25 @@ document.body.insertAdjacentHTML('beforeend', `<div class="win">
       <div class="card"><div class="t">main</div><div class="s">${ICON.branch}main<span class="dot"></span>4 changes</div></div>
     </div>
     <div class="editor"><iframe id="editor" title="Commit Graph"></iframe></div>
-    <div class="right"><iframe id="panel" title="GitLanes"></iframe></div>
+    <div class="right${setup.noRight ? ' hidden' : ''}"><iframe id="panel" title="GitLanes"></iframe></div>
   </div>
   <div class="bar"><span>${ICON.branch}main</span><span>acme</span><span class="r">GitLanes</span><span>UTF-8</span><span>LF</span></div>
 </div>`)
 
-/** Loads a page of the plugin, unchanged, with bridge.js and the --orca-* variables ahead of its own script. */
-async function load(frame, url, role) {
-  const html = await (await fetch(url)).text()
-  const vars = Object.entries(ORCA).map(([k, v]) => `--orca-${k}:${v};`).join('') + FONTS
-  const head = `<style>:root{${vars}}</style><script src="${new URL('bridge.js', location.href)}" data-role="${role}"><\/script>`
-  frame.srcdoc = html.replace(/<head>/i, '<head>' + head)
-  await new Promise((done) => frame.addEventListener('load', done, { once: true }))
-}
-
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
-/** Waits until `test` gives a truthy value, up to 15 s. */
-async function until(test, what) {
-  for (let i = 0; i < 300; i++) {
-    const v = test()
-    if (v) return v
-    await sleep(50)
-  }
-  throw new Error('timed out: ' + what)
-}
-const editorDoc = () => document.getElementById('editor').contentDocument
-const panelDoc = () => document.getElementById('panel').contentDocument
-const click = (doc, sel) => {
-  const el = typeof sel === 'string' ? doc.querySelector(sel) : sel
-  if (!el) throw new Error('missing: ' + sel)
-  el.dispatchEvent(new (doc.defaultView.MouseEvent)('click', { bubbles: true }))
-}
-const graphRows = () => editorDoc().querySelectorAll('.graph-pane .g-row').length
-const graphIdle = () => !editorDoc().querySelector('.graph-pane .note, .graph-pane .g-loading')
-const pane = () => editorDoc().querySelector('.graph-pane')
-const featured = () => D.history('web').featured
-
-async function graphReady(name) {
-  await until(() => graphRows() > 0 && graphIdle() && editorDoc().querySelector('#graphRepoPick span')?.textContent === name, 'graph of ' + name)
-}
-async function panelReady(name) {
-  await until(() => panelDoc().querySelector('#repoPick span')?.textContent === name && panelDoc().querySelector('#changes .row'), 'panel of ' + name)
-}
-async function closeDetails() {
-  click(editorDoc(), '.gi-close')
-  await until(() => editorDoc().querySelector('.graph-split.details-closed'), 'details closed')
-}
-async function selectFeatured() {
-  click(editorDoc(), `.g-row[data-hash="${featured()}"]`)
-  await until(() => editorDoc().querySelector('.graph-inspector .gi-diff table'), 'commit details')
-}
-/** Scrolls the list to `top` and waits for the scroll event the page listens to. */
-async function scrollList(top) {
-  const p = pane()
-  await new Promise((done) => {
-    p.addEventListener('scroll', () => done(), { once: true, capture: true })
-    p.scrollTop = top
-  })
-  await sleep(150)
-}
+const editor = document.getElementById('editor')
+const panel = document.getElementById('panel')
+const go = driver(D, editor, panel)
 
 async function run() {
-  await Promise.all([
-    load(document.getElementById('editor'), '../../editor/atlas-view.html', 'editor'),
-    load(document.getElementById('panel'), '../../panel/index.html', 'panel')
-  ])
-  await graphReady('web')
-  await panelReady('web')
-  if (scene === 'cover') await closeDetails()
-  if (scene === 'commit-graph' || scene === 'with-message') await selectFeatured()
+  await Promise.all([loadPage(editor, EDITOR_URL, 'editor', theme), loadPage(panel, PANEL_URL, 'panel', theme)])
+  await go.graphReady('web')
+  await go.panelReady('web')
+  if (scene === 'commit-graph') await go.closeDetails()
+  if (scene === 'with-message') await go.selectFeatured()
+  // The repo select of the Commit Graph tab (D33): every repo of the folder, its linked worktrees under it.
   if (scene === 'repositories') {
-    await closeDetails()
-    click(panelDoc(), '#repoPick')
-    await until(() => panelDoc().querySelector('#menu .repo-opt'), 'repo list')
+    await go.closeDetails()
+    await go.openGraphRepos()
   }
   if (scene === 'demo') await demo(frameNo)
   // Fonts and the last render settle before the shot.
@@ -223,37 +158,47 @@ async function run() {
   document.title = 'ready'
 }
 
+/** Scrolls the list to `top` and waits for the scroll event the page listens to. */
+async function scrollList(top) {
+  const p = go.pane()
+  await new Promise((done) => {
+    p.addEventListener('scroll', () => done(), { once: true, capture: true })
+    p.scrollTop = top
+  })
+  await sleep(150)
+}
+
 /** The steps of the demo GIF; frame n shows the window after step n. */
 async function demo(n) {
-  await closeDetails()
+  await go.closeDetails()
   if (n < 1) return
   // 1: the select of the Repositories row opens.
-  click(panelDoc(), '#repoPick')
-  await until(() => panelDoc().querySelector('#menu .repo-opt'), 'repo list')
+  click(go.pa(), '#repoPick')
+  await until(() => go.pa().querySelector('#menu .repo-opt'), 'repo list')
   if (n < 2) return
   // 2: the pick moves to api.
-  const api = [...panelDoc().querySelectorAll('#menu .repo-opt')].find((o) => o.dataset.path === 'api')
+  const api = [...go.pa().querySelectorAll('#menu .repo-opt')].find((o) => o.dataset.path === 'api')
   api.focus()
   if (n < 3) return
   // 3: api is picked; the panel, the graph and its header select show api.
-  click(panelDoc(), api)
-  await graphReady('api')
-  await panelReady('api')
+  click(go.pa(), api)
+  await go.graphReady('api')
+  await go.panelReady('api')
   if (n < 4) return
   // 4: the list scrolls down.
   await scrollList(28 * 48)
   if (n < 5) return
   // 5: the list is at its end; the next commits load ("Loading commits…").
   worker.holdMore(true)
-  await scrollList(pane().scrollHeight)
-  await until(() => editorDoc().querySelector('.graph-pane .g-loading'), 'loading row')
-  pane().scrollTop = pane().scrollHeight
+  await scrollList(go.pane().scrollHeight)
+  await until(() => go.ed().querySelector('.graph-pane .g-loading'), 'loading row')
+  go.pane().scrollTop = go.pane().scrollHeight
   await sleep(150)
   if (n < 6) return
   // 6: the next commits are there and the scroll goes on.
   worker.holdMore(false)
-  await until(() => graphRows() > 120 && graphIdle(), 'next page')
-  await scrollList(pane().scrollTop + 28 * 9)
+  await until(() => go.graphRows() > 120 && go.graphIdle(), 'next page')
+  await scrollList(go.pane().scrollTop + 28 * 9)
 }
 
 run().catch((e) => { document.title = 'error: ' + (e && e.message ? e.message : e) })
