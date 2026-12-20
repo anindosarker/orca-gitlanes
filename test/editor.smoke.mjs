@@ -1442,6 +1442,57 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     one.w.close()
   }
 
+  // D36: a cut row shows its full name and its full folder path in a tooltip over the open list, on hover and on the
+  // keyboard focus; the list is as wide as its longest row up to the width of the tab less 16 px; a row that does not
+  // fit cuts its folder path first, at its start, and the short folder of a worktree never.
+  {
+    const LONGB = 'v0.1/repo-select-rows-show-their-full-text'
+    const WTS = { 'orca-plugin': [{ id: 'w1::orca-plugin.worktrees/03', path: 'orca-plugin.worktrees/03', name: '03', branch: LONGB, head: 'ccccccc' }] }
+    const y = repoTab({ stubText: JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true }), wts: WTS, label: 'D36 select tab' })
+    await y.open()
+    const css = y.d.querySelector('style').textContent
+    // Every rule of exactly that selector, joined.
+  const rule = (sel) => [...css.matchAll(new RegExp('\\n\\s*' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}', 'g'))].map((m) => m[1]).join(' ')
+    const list = rule('.graph-repo-list')
+    check(/width: max-content/.test(list) && /max-width: calc\(100vw - 16px\)/.test(list) && !/360px/.test(list),
+      'the list is as wide as its longest row, up to the width of the tab less 16 px: ' + list.replace(/\s+/g, ' '))
+    const p = rule('.graph-repo-opt .p'), nm = rule('.graph-repo-opt .nm'), wp = rule('.graph-repo-opt.wt-opt .p')
+    check(/flex: 1 0 0;/.test(p) && /flex: 0 1 auto/.test(nm) && /min-width: calc\(18px \+ 4em\)/.test(p),
+      'a row that does not fit cuts its folder path first (it starts at its least width, a few letters, and takes the free width), then its name')
+    check(/direction: rtl/.test(p) && /text-overflow: ellipsis/.test(p), 'the folder path is cut at its start (a right-to-left box puts the "…" there)')
+    check(/min-width: calc\(18px \+ 5em\)/.test(wp), 'the short folder of a worktree is never cut: it is narrower than the least width of the folder (5em): ' + wp.replace(/\s+/g, ' '))
+    await y.click(y.pick())
+    check(y.opts().length === 4 && y.opts().every((o) => o.querySelector('.p > span[dir="ltr"]')), 'each folder path is one left-to-right run, so it reads in its own order in the right-to-left box')
+    check(y.opts().map((o) => o.dataset.path).join(',') === '/,orca-plugin,orca-plugin.worktrees/03,tmp/orca', 'each row holds its full folder path: ' + y.opts().map((o) => o.dataset.path).join(','))
+    const wt = y.opts()[2]
+    check(wt.querySelector('.p').textContent === '03', 'the worktree row shows its short folder')
+    // jsdom has no layout: a cut text is one whose scrollWidth is larger than its clientWidth.
+    const widths = (el, scroll, client) => { Object.defineProperty(el, 'scrollWidth', { value: scroll, configurable: true }); Object.defineProperty(el, 'clientWidth', { value: client, configurable: true }) }
+    const tipOf = (el) => el && (el.getAttribute('title') ?? el.dataset.tip ?? null)
+    const tipEl = () => y.d.getElementById('tip')
+    widths(wt.querySelector('.nm'), 300, 120)
+    wt.querySelector('.nm').dispatchEvent(new y.w.MouseEvent('mouseover', { bubbles: true }))
+    check(tipOf(wt) === LONGB + '\norca-plugin.worktrees/03', 'a cut worktree row gets its full branch, then its full folder path, not only its folder name: ' + JSON.stringify(tipOf(wt)))
+    await new Promise((r) => setTimeout(r, 300))
+    check(tipEl()?.classList.contains('on') && tipEl().textContent === LONGB + '\norca-plugin.worktrees/03', 'the hover shows the tooltip with both lines: ' + JSON.stringify(tipEl()?.textContent))
+    // The cause of Q38: the tooltip was drawn under the open list.
+    const z = (el) => Number(y.w.getComputedStyle(el).zIndex)
+    check(z(tipEl()) > z(y.list()), `the tooltip is drawn over the open list (z-index ${z(tipEl())} over ${z(y.list())})`)
+    wt.dispatchEvent(new y.w.MouseEvent('mouseout', { bubbles: true, relatedTarget: y.d.body }))
+    check(!tipEl().classList.contains('on'), 'the tooltip hides when the pointer leaves the row')
+    // The keyboard: an arrow key onto a cut row shows its tooltip too; onto a row that fits, none.
+    widths(y.opts()[3].querySelector('.nm'), 40, 40); widths(y.opts()[3].querySelector('.p'), 60, 60)
+    y.opts()[1].focus()
+    await y.key(y.d.activeElement, 'ArrowDown')
+    check(y.d.activeElement === wt, 'ArrowDown moves to the worktree row')
+    await new Promise((r) => setTimeout(r, 300))
+    check(tipEl().classList.contains('on') && tipEl().textContent === LONGB + '\norca-plugin.worktrees/03', 'the keyboard focus on a cut row shows its tooltip: ' + JSON.stringify(tipEl().textContent))
+    await y.key(y.d.activeElement, 'ArrowDown')
+    await new Promise((r) => setTimeout(r, 300))
+    check(y.d.activeElement === y.opts()[3] && !tipEl().classList.contains('on'), 'a row that fits shows no tooltip on the keyboard focus')
+    y.w.close()
+  }
+
   // Diff, blame and file history tabs keep the repo of their stub.
   for (const [kind, text] of [
     ['commit diff', JSON.stringify({ v: 1, workspaceId: 'w1::orca-plugin', hash: HASH })],

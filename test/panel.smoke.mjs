@@ -1535,6 +1535,45 @@ const noOnOffKey = (P, label) => {
   check(tipOf(branch) === null, 'a branch chip that fits gets no title')
   P.win.close()
 }
+// ---- D36: a cut repo select row shows its full name and full folder path over the open list ----
+{
+  const LONGB = 'v0.1/repo-select-rows-show-their-full-text'
+  const wt = { id: 'w1::app.worktrees/03', path: 'app.worktrees/03', name: '03', branch: LONGB, head: 'a1b2c3d' }
+  const repos = [{ id: 'w1', path: '', name: 'demo', isRoot: true, worktrees: [] }, { id: 'w1::app', path: 'app', name: 'app', isRoot: false, worktrees: [wt] }]
+  const P = repoPanel({ label: 'D36 page', repos })
+  await P.settle()
+  const css = P.doc.querySelector('style').textContent
+  // Every rule of exactly that selector, joined.
+  const rule = (sel) => [...css.matchAll(new RegExp('\\n\\s*' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}', 'g'))].map((m) => m[1]).join(' ')
+  const hint = rule('.repo-opt .hint'), lbl = rule('.repo-opt .lbl'), wh = rule('.repo-opt.wt-opt .hint')
+  check(/flex: 1 0 0;/.test(hint) && /flex: 0 1 auto/.test(lbl) && /direction: rtl/.test(hint) && /text-overflow: ellipsis/.test(hint),
+    'a row that does not fit cuts its folder path first, at its start, then its name: ' + hint)
+  check(/min-width: calc\(14px \+ 5em\)/.test(wh), 'the short folder of a worktree is never cut: it is narrower than the least width of the folder (5em): ' + wh)
+  const widths = (el, scroll, client) => { Object.defineProperty(el, 'scrollWidth', { value: scroll, configurable: true }); Object.defineProperty(el, 'clientWidth', { value: client, configurable: true }) }
+  const tipOf = (el) => el.getAttribute('title') ?? el.dataset.tip ?? null
+  const tipEl = () => P.doc.getElementById('tip')
+  await P.click(P.pick())
+  const row = P.opt('app.worktrees/03')
+  check(row && row.querySelector('.hint > span[dir="ltr"]')?.textContent === '03', 'the worktree row shows its short folder, as one left-to-right run')
+  widths(row.querySelector('.lbl'), 300, 120)
+  row.querySelector('.lbl').dispatchEvent(new P.win.MouseEvent('mouseover', { bubbles: true }))
+  check(tipOf(row) === LONGB + '\napp.worktrees/03', 'a cut worktree row gets its full branch, then its full folder path: ' + JSON.stringify(tipOf(row)))
+  await new Promise((r) => setTimeout(r, 300))
+  check(tipEl().classList.contains('on') && tipEl().textContent === LONGB + '\napp.worktrees/03', 'the hover shows the tooltip with both lines: ' + JSON.stringify(tipEl().textContent))
+  // The cause of Q38: the tooltip was drawn under the open menu.
+  const z = (el) => Number(P.win.getComputedStyle(el).zIndex)
+  check(z(tipEl()) > z(P.menu()), `the tooltip is drawn over the open menu (z-index ${z(tipEl())} over ${z(P.menu())})`)
+  row.dispatchEvent(new P.win.MouseEvent('mouseout', { bubbles: true, relatedTarget: P.doc.body }))
+  check(!tipEl().classList.contains('on'), 'the tooltip hides when the pointer leaves the row')
+  // The keyboard: an arrow key onto a cut row shows its tooltip too.
+  P.opt('app').focus()
+  await P.key(P.doc.activeElement, 'ArrowDown')
+  await new Promise((r) => setTimeout(r, 300))
+  check(P.doc.activeElement === row && tipEl().classList.contains('on') && tipEl().textContent === LONGB + '\napp.worktrees/03', 'the keyboard focus on a cut row shows its tooltip: ' + JSON.stringify(tipEl().textContent))
+  await P.key(P.doc.activeElement, 'ArrowUp')
+  check(!tipEl().classList.contains('on'), 'the tooltip hides when the focus leaves the row')
+  P.win.close()
+}
 {
   const P = repoPanel({ truncated: true, label: 'truncated page' })
   await P.settle()
