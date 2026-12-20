@@ -311,6 +311,11 @@
   #tip { position: fixed; z-index: 100; pointer-events: none; opacity: 0; transition: opacity .08s; max-width: 260px; padding: 4px 8px; font-size: 12px;
          line-height: 1.3; white-space: pre-line; background: var(--orca-popover); border-radius: var(--r-sm); box-shadow: 0 6px 18px -4px rgba(0,0,0,.6), 0 0 0 1px var(--line); }
   #tip.on { opacity: 1; }
+  /* A plain tooltip shows over an open list or menu, such as the repo select (D36); a commit message popover stays under
+     the menu it opens. */
+  #tip:not(.interactive) { z-index: 130; }
+  /* A full text (D28) is a long name or path: its tooltip may be wider, so it wraps less. */
+  #tip.ft:not(.interactive) { max-width: min(520px, calc(100vw - 12px)); }
   #tip.interactive { pointer-events: auto; max-width: min(460px, calc(100vw - 24px)); max-height: min(65vh, 420px); padding: 0;
                      display: flex; flex-direction: column; white-space: normal; }
   #tip.interactive::before { content: ''; position: absolute; left: -6px; right: -6px; top: -10px; bottom: -10px; z-index: -1; }
@@ -480,20 +485,29 @@
   .graph-repo-pick svg.chev { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; color: var(--dim); }
   .graph-repo-pick:hover, .graph-repo-pick[aria-expanded="true"] { background: var(--hover); }
   .graph-repo-pick:focus-visible { outline: 1px solid var(--orca-ring, #3794ff); outline-offset: -1px; }
-  .graph-repo-list { position: fixed; z-index: 120; min-width: 220px; max-width: min(360px, calc(100vw - 12px)); max-height: 60vh; overflow-y: auto; padding: 4px;
+  /* D36: the list is as wide as its longest row, up to the width of the tab less 16 px. */
+  .graph-repo-list { position: fixed; z-index: 120; width: max-content; min-width: 220px; max-width: calc(100vw - 16px); max-height: 60vh; overflow-y: auto; padding: 4px;
                      background: var(--orca-popover, var(--orca-background)); color: var(--orca-popover-foreground, var(--orca-foreground));
                      border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 12px; }
   .graph-repo-opt { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 10px; border-radius: 4px; text-align: left; white-space: nowrap; }
   .graph-repo-opt:hover, .graph-repo-opt:focus { background: var(--hover); outline: none; }
   .graph-repo-opt .ck { width: 12px; flex: none; color: var(--orca-primary, #3794ff); }
-  .graph-repo-opt .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .graph-repo-opt .p { margin-left: auto; padding-left: 18px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; min-width: 0; font-family: var(--mono); font-size: 11.5px; }
+  .graph-repo-opt .nm { flex: 0 1 auto; font-weight: 500; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  /* D36: a row that does not fit cuts its folder path first, at its start (`…/orca-gitlanes`), down to a few letters, then
+     its name. The path is one left-to-right run in a right-to-left box, so the "…" comes at its start. The path starts at
+     its least width and takes the free width (basis 0, grow 1), so the name shrinks only once the path is at its least
+     width: a name that shrank with the path by a fraction of a pixel would show a "…" with nothing cut. */
+  .graph-repo-opt .p { flex: 1 0 0; margin-left: auto; padding-left: 18px; color: var(--dim); overflow: hidden; text-overflow: ellipsis;
+                       min-width: calc(18px + 4em); direction: rtl; text-align: right; font-family: var(--mono); font-size: 11.5px; }
   .graph-repo-list .more { padding: 5px 10px; color: var(--dim); }
   /* D33: the list of the panel's repo select (D21): the codicon `repo` on each repo, `worktree` on each linked worktree. */
   .graph-repo-opt > svg { width: 14px; height: 14px; flex: none; fill: currentColor; stroke: none; color: var(--orca-foreground); }
   /* A worktree row sits one step under its repo, with a thin guide line below the repo's icon. */
   .graph-repo-opt.wt-opt { position: relative; padding-left: 30px; }
   .graph-repo-opt.wt-opt .nm { font-weight: 400; }
+  /* The short folder of a worktree (`03`) is never cut: it is narrower than the least width of the folder. A long folder
+     name is cut like a path, before the branch. */
+  .graph-repo-opt.wt-opt .p { min-width: calc(18px + 5em); }
   .graph-repo-opt.wt-opt::before { content: ''; position: absolute; left: 26px; top: 0; bottom: 0; border-left: 1px solid var(--line); }
   /* D32: the top bar of the Commit Graph is one short row: the repo, the search (it takes the free width and shrinks first),
      the branches menu, Refresh and Settings. */
@@ -2061,8 +2075,9 @@ function graphRepoListHTML() {
     const wt = kind === 'wt'
     const label = wt ? r.branch || 'detached @' + r.head : r.name
     const hint = wt ? r.name : r.path || '/'
-    return `<button class="graph-repo-opt${wt ? ' wt-opt' : ''}" role="option" aria-selected="${on}" data-act="graphRepoPick" data-id="${esc(r.id)}">` +
-      `<span class="ck">${on ? '✓' : ''}</span>${wt ? CODICON.worktree : CODICON.repo}<span class="nm">${esc(label)}</span><span class="p">${esc(hint)}</span></button>`
+    // data-path: the full folder path, the second line of the tooltip of a cut row (D36).
+    return `<button class="graph-repo-opt${wt ? ' wt-opt' : ''}" role="option" aria-selected="${on}" data-act="graphRepoPick" data-id="${esc(r.id)}" data-path="${esc(r.path || '/')}">` +
+      `<span class="ck">${on ? '✓' : ''}</span>${wt ? CODICON.worktree : CODICON.repo}<span class="nm">${esc(label)}</span><span class="p"><span dir="ltr">${esc(hint)}</span></span></button>`
   }).join('') + (state.graphRepo && state.graphRepo.truncated ? `<div class="more">${esc(tr('More than 50 repositories: not all are listed.'))}</div>` : '') + '</div>'
 }
 
@@ -3920,7 +3935,9 @@ orca.document.onDidChange((doc) => {
  * text that fits loses the title this code gave it, so no tooltip repeats what is on screen. The check runs on each
  * hover, so it holds after every render and every change of the width. An element with a tooltip of its own keeps it,
  * and no title is added under a parent whose own tooltip already holds the full text. A row of a select with a name and
- * a path gets `<name>`, then `<path>` on a second line, when either is cut. The title this code sets carries `data-ft`.
+ * a path gets `<name>`, then `<path>` on a second line, when either is cut; the path is the row's full folder path
+ * (`data-path`), where the row may show only the folder name of a worktree (D36). A row that takes the keyboard focus gets
+ * the same title, and the tooltip below shows it then too. The title this code sets carries `data-ft`.
  */
 ;(() => {
   // [row, name, path] of each select with a name and a path.
@@ -3944,16 +3961,26 @@ orca.document.onDidChange((doc) => {
     const p = el.parentElement && el.parentElement.closest('[title]:not([data-ft]),[data-tip]:not([data-ft])')
     return p ? p.getAttribute('title') ?? p.dataset.tip ?? '' : ''
   }
-  document.addEventListener('mouseover', (e) => {
-    const t = e.target
-    if (!t || t.nodeType !== 1 || !t.closest) return
+  /** Sets the title of a select row under `t`; false when `t` is in no such row. */
+  const rowTip = (t) => {
     for (const [rowSel, nameSel, pathSel] of ROWS) {
       const row = t.closest(rowSel)
       if (!row) continue
-      const parts = [row.querySelector(nameSel), row.querySelector(pathSel)].filter(Boolean)
-      setTip(row, parts.some(isCut) ? parts.map((x) => x.textContent.trim()).join('\n') : '')
-      return
+      const nm = row.querySelector(nameSel), p = row.querySelector(pathSel)
+      const lines = [nm && nm.textContent.trim(), row.dataset.path || (p && p.textContent.trim())].filter(Boolean)
+      setTip(row, [nm, p].filter(Boolean).some(isCut) ? lines.join('\n') : '')
+      return true
     }
+    return false
+  }
+  document.addEventListener('focusin', (e) => {
+    const t = e.target
+    if (t && t.nodeType === 1 && t.closest) rowTip(t)
+  }, true)
+  document.addEventListener('mouseover', (e) => {
+    const t = e.target
+    if (!t || t.nodeType !== 1 || !t.closest) return
+    if (rowTip(t)) return
     for (let el = t; el && el !== document.body; el = el.parentElement) {
       if (ownTip(el)) continue
       const text = isCut(el) ? el.textContent.trim() : ''
@@ -4032,6 +4059,7 @@ orca.document.onDidChange((doc) => {
     interactive = el.dataset.tipInteractive === '1'
     fullText = text
     tip.classList.toggle('interactive', interactive)
+    tip.classList.toggle('ft', el.hasAttribute('data-ft'))
     if (interactive) {
       tip.innerHTML = ''
       bodyEl = document.createElement('div')
@@ -4152,6 +4180,22 @@ orca.document.onDidChange((doc) => {
     if (!el.dataset.tip) return
     cur = el
     showTimer = setTimeout(() => show(el), 250)
+  })
+  // A cut row of the repo select that takes the keyboard focus (the arrow keys) shows its full text, as a hover does (D36).
+  const focusVisible = (el) => { try { return el.matches(':focus-visible') } catch (e) { return true } }
+  document.addEventListener('focusin', (e) => {
+    const el = e.target
+    if (!el || !el.matches || !el.matches('.graph-repo-opt')) return
+    if (interactive && tip.classList.contains('on')) return
+    hide()
+    if (!el.hasAttribute('data-ft') || !focusVisible(el)) return
+    if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title') }
+    if (!el.dataset.tip) return
+    cur = el
+    showTimer = setTimeout(() => show(el), 250)
+  })
+  document.addEventListener('focusout', (e) => {
+    if (cur && e.target === cur && !interactive) hide()
   })
   document.addEventListener('mouseout', (e) => {
     if (!cur) return

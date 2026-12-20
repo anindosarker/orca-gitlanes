@@ -455,6 +455,11 @@
          font-size: 12px; line-height: 1.3; white-space: pre-line; color: var(--orca-popover-foreground, var(--orca-foreground));
          background: var(--orca-popover); border-radius: var(--r-sm); box-shadow: 0 6px 18px -4px rgba(0,0,0,.6), 0 0 0 1px var(--line); }
   #tip.on { opacity: 1; }
+  /* A plain tooltip shows over an open menu, such as the repo select (D36); a commit message popover stays under the menu
+     it opens. */
+  #tip:not(.interactive) { z-index: 130; }
+  /* A full text (D28) is a long name or path: its tooltip may be wider, so it wraps less. */
+  #tip.ft:not(.interactive) { max-width: min(520px, calc(100vw - 12px)); }
   #tip.interactive { pointer-events: auto; max-width: min(360px, calc(100vw - 12px)); max-height: min(65vh, 420px); padding: 0;
                      display: flex; flex-direction: column; white-space: normal; }
   #tip.interactive::before { content: ''; position: absolute; left: -6px; right: -6px; top: -10px; bottom: -10px; z-index: -1; }
@@ -616,12 +621,19 @@
   .repo-list { display: flex; flex-direction: column; }
   .repo-opt .lbl { font-weight: 500; }
   .repo-opt:focus-visible, .repo-opt:focus { outline: none; background: var(--hover); }
-  .repo-opt .hint { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-  .repo-opt .lbl { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  /* D36: a row that does not fit cuts its folder path first, at its start (`…/orca-gitlanes`), down to a few letters, then
+     its name. The path is one left-to-right run in a right-to-left box, so the "…" comes at its start. The path starts at
+     its least width and takes the free width (basis 0, grow 1), so the name shrinks only once the path is at its least
+     width: a name that shrank with the path by a fraction of a pixel would show a "…" with nothing cut. */
+  .repo-opt .hint { flex: 1 0 0; max-width: 180px; min-width: calc(14px + 4em); overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: right; }
+  .repo-opt .lbl { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .repo-opt > svg { color: var(--orca-foreground); }
   /* A worktree row sits one step under its repo, with a thin guide line below the repo's icon. */
   .repo-opt.wt-opt { position: relative; padding-left: 36px; }
   .repo-opt.wt-opt .lbl { font-weight: 400; }
+  /* The short folder of a worktree (`03`) is never cut: it is narrower than the least width of the folder. A long folder
+     name is cut like a path, before the branch. */
+  .repo-opt.wt-opt .hint { min-width: calc(14px + 5em); }
   .repo-opt.wt-opt::before { content: ''; position: absolute; left: 32px; top: 0; bottom: 0; border-left: 1px solid var(--line); }
 </style>
 </head>
@@ -2164,7 +2176,7 @@ function openRepoPick(anchor) {
     const label = wt ? r.branch || 'detached @' + r.head : r.name
     const hint = wt ? r.name : r.path || '/'
     return `<button class="mi repo-opt${wt ? ' wt-opt' : ''}${on ? ' on' : ''}" role="option" aria-selected="${on}" data-menu="pickRepo" data-path="${esc(r.path)}">` +
-      `<span class="check">${on ? icon('check') : ''}</span>${icon(wt ? 'worktree' : 'repo')}<span class="lbl">${esc(label)}</span><span class="hint">${esc(hint)}</span></button>`
+      `<span class="check">${on ? icon('check') : ''}</span>${icon(wt ? 'worktree' : 'repo')}<span class="lbl">${esc(label)}</span><span class="hint"><span dir="ltr">${esc(hint)}</span></span></button>`
   }).join('')
   const more = state.reposTruncated ? `<div class="quiet">${esc(L('More than 50 repositories: not all are listed.'))}</div>` : ''
   openMenu(anchor, `<div class="repo-list" role="listbox" aria-label="${esc(L('Repositories'))}">${rows}</div>${more}`, (m) => {
@@ -3446,7 +3458,10 @@ setInterval(() => {
  * text that fits loses the title this code gave it, so no tooltip repeats what is on screen. The check runs on each
  * hover, so it holds after every render and every change of the width. An element with a tooltip of its own keeps it,
  * and no title is added under a parent whose own tooltip already holds the full text. A row of a select with a name and
- * a path gets `<name>`, then `<path>` on a second line, when either is cut. The title this code sets carries `data-ft`.
+ * a path gets `<name>`, then `<path>` on a second line, when either is cut; the path is the row's full folder path
+ * (`data-path`, `/` for the workspace folder), where the row may show only the folder name of a worktree (D36). A row that
+ * takes the keyboard focus gets the same title, and the tooltip below shows it then too. The title this code sets carries
+ * `data-ft`.
  */
 ;(() => {
   // [row, name, path] of each select with a name and a path.
@@ -3470,16 +3485,27 @@ setInterval(() => {
     const p = el.parentElement && el.parentElement.closest('[title]:not([data-ft]),[data-tip]:not([data-ft])')
     return p ? p.getAttribute('title') ?? p.dataset.tip ?? '' : ''
   }
-  document.addEventListener('mouseover', (e) => {
-    const t = e.target
-    if (!t || t.nodeType !== 1 || !t.closest) return
+  /** Sets the title of a select row under `t`; false when `t` is in no such row. */
+  const rowTip = (t) => {
     for (const [rowSel, nameSel, pathSel] of ROWS) {
       const row = t.closest(rowSel)
       if (!row) continue
-      const parts = [row.querySelector(nameSel), row.querySelector(pathSel)].filter(Boolean)
-      setTip(row, parts.some(isCut) ? parts.map((x) => x.textContent.trim()).join('\n') : '')
-      return
+      const nm = row.querySelector(nameSel), p = row.querySelector(pathSel)
+      const path = row.hasAttribute('data-path') ? row.dataset.path || '/' : p && p.textContent.trim()
+      const lines = [nm && nm.textContent.trim(), path].filter(Boolean)
+      setTip(row, [nm, p].filter(Boolean).some(isCut) ? lines.join('\n') : '')
+      return true
     }
+    return false
+  }
+  document.addEventListener('focusin', (e) => {
+    const t = e.target
+    if (t && t.nodeType === 1 && t.closest) rowTip(t)
+  }, true)
+  document.addEventListener('mouseover', (e) => {
+    const t = e.target
+    if (!t || t.nodeType !== 1 || !t.closest) return
+    if (rowTip(t)) return
     for (let el = t; el && el !== document.body; el = el.parentElement) {
       if (ownTip(el)) continue
       const text = isCut(el) ? el.textContent.trim() : ''
@@ -3561,6 +3587,7 @@ const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
     interactive = el.dataset.tipInteractive === '1'
     fullText = text
     tip.classList.toggle('interactive', interactive)
+    tip.classList.toggle('ft', el.hasAttribute('data-ft'))
     if (interactive) {
       tip.innerHTML = ''
       bodyEl = document.createElement('div')
@@ -3678,6 +3705,22 @@ const tipCtx = { selectedText: '', fullText: '', selectAll: () => {} }
     if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title') }
     if (!el.dataset.tip) return
     cur = el; showTimer = setTimeout(() => show(el), 250)
+  })
+  // A cut row of the repo select that takes the keyboard focus (the arrow keys) shows its full text, as a hover does (D36).
+  const focusVisible = (el) => { try { return el.matches(':focus-visible') } catch (e) { return true } }
+  document.addEventListener('focusin', (e) => {
+    const el = e.target
+    if (!el || !el.matches || !el.matches('.repo-opt')) return
+    if (interactive && tip.classList.contains('on')) return
+    hide()
+    if (!el.hasAttribute('data-ft') || !focusVisible(el)) return
+    if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title') }
+    if (!el.dataset.tip) return
+    cur = el
+    showTimer = setTimeout(() => show(el), 250)
+  })
+  document.addEventListener('focusout', (e) => {
+    if (cur && e.target === cur && !interactive) hide()
   })
   document.addEventListener('mouseout', (e) => {
     if (!cur) return
