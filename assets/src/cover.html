@@ -39,10 +39,11 @@
   .bar svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   .page { position: relative; min-height: 0; overflow: hidden; }
   /* The pages are drawn 1.15 times their size, so their text reads well on the cover: each frame is laid out at the
-     size of the window over 1.15, then scaled up to fill it. */
+     size of the window over 1.15, then scaled up to fill it. The Commit Graph window is as tall as a whole number of
+     rows, so its page ends between two rows. */
   iframe { position: absolute; left: 0; top: 0; width: calc(100% / 1.15); height: calc(100% / 1.15); transform: scale(1.15); transform-origin: 0 0;
            border: 0; display: block; background: #0a0a0a; }
-  #graphWin { left: 90px; top: 300px; width: 1040px; height: 640px; }
+  #graphWin { left: 90px; top: 300px; width: 1040px; height: 653px; }
   #panelWin { left: 1080px; top: 352px; width: 430px; height: 606px; }
 </style>
 </head>
@@ -51,8 +52,9 @@
 import * as D from './demo-data.mjs'
 import { ICON, LANES, EDITOR_URL, PANEL_URL, startWorker, loadPage, driver, sleep } from './stage.mjs'
 
-// The Commit Graph in the Column layout; the panel's lower part short, so the repo list has the room.
-startWorker(D, 'web', { graphRefLayout: 'column', graphRefWidth: 230, bottomHeight: 200 })
+// The Commit Graph in the Column layout; the panel's lower part short, so the repo list has the room. Both parts end
+// between two rows, and the Commits header is below the open repo list.
+startWorker(D, 'web', { graphRefLayout: 'column', graphRefWidth: 230, bottomHeight: 159 })
 
 const glows = [[LANES[0], 1060, 520, 480], [LANES[1], 520, 600, 420], [LANES[3], 60, 400, 380], [LANES[2], 1280, -140, 360]]
 // Four lanes that branch and merge, in the lane colors: the small mark at the top right (Tint has its swatches there).

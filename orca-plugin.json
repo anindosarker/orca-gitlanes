@@ -25,7 +25,7 @@
     },
     {
       "path": "assets/screenshots/repositories.png",
-      "alt": "The repo select of the Commit Graph open: the workspace folder acme, its nested repos api, docs and web, and each repo's worktrees under it.",
+      "alt": "The repo select of the Commit Graph open: the workspace folder acme, its nested repos api, docs and web, and the worktrees of api and web under them.",
       "caption": "Every repo and worktree in the folder, one pick away.",
       "theme": "dark"
     },

@@ -85,9 +85,11 @@ const [W, H] = gif ? [960, 600] : [1600, 1000]
 // the Commit Graph tab is wider, so the file names of the details pane and the chips of the With message layout show
 // whole), and the headline of a framed screenshot (D31): the gradient background, the headline at the top, the window
 // below it. The Branches / Tags column of commit-graph is wide enough for every chip of the main row.
+// The sidebar's lower part (bottomHeight 364) is a little taller than the room left under the upper part, so the
+// Commits list ends between two rows.
 const SCENES = {
-  'commit-graph': { headline: 'Every branch, worktree and tag at a glance', noLeft: true, store: { graphRefLayout: 'column', graphRefWidth: 360, bottomHeight: 300 } },
-  repositories: { headline: 'Every repo and worktree in the folder', store: { graphRefLayout: 'column', graphRefWidth: 300, bottomHeight: 300 } },
+  'commit-graph': { headline: 'Every branch, worktree and tag at a glance', noLeft: true, store: { graphRefLayout: 'column', graphRefWidth: 360, bottomHeight: 364 } },
+  repositories: { headline: 'Every repo and worktree in the folder', store: { graphRefLayout: 'column', graphRefWidth: 300, bottomHeight: 364 } },
   'with-message': { headline: 'Read a commit beside the graph', noLeft: true, noRight: true, store: { graphRefLayout: 'message', graphRefWidth: 220, diffMode: 'inline', bottomHeight: 300 } },
   demo: { noLeft: true, store: { graphRefLayout: 'column', graphRefWidth: 150, bottomHeight: 120 } }
 }
