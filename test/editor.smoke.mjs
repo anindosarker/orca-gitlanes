@@ -1942,6 +1942,101 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   }
 }
 
+// ---- GitLanes: one chip for a detached HEAD (D35) ----
+{
+  const H2 = 'b'.repeat(40), H3 = 'c'.repeat(40)
+  const MAIN = { path: '/repo', name: 'repo', branch: 'main', head: HASH, detached: false, isMain: true }
+  const WT1 = { path: '/repo.worktrees/wt1', name: 'wt1', branch: null, head: H2, detached: true, isMain: false }
+  const WT3 = { path: '/repo.worktrees/03', name: '03', branch: null, head: H3, detached: true, isMain: false }
+  const REPOS = [{ id: 'w1', path: '', name: 'repo', isRoot: true }]
+  const ROWS = [{ id: 'w1::wt1', path: 'wt1', name: 'wt1', head: 'bbbbbbb' }, { id: 'w1::03', path: '03', name: '03', head: 'ccccccc' }]
+  // `headAt`: the commit with git's plain `HEAD` label in the folder the graph is read in; `shown`: the id of the repo
+  // or worktree the tab shows, as the worker's `scm.activeRepo` gives it.
+  const detachedTab = ({ headAt, worktrees, shown, store = { graphRefLayout: 'column', graphRefWidth: 600 } }) => {
+    const refs = (h, rest, kinds) => (h === headAt ? { refs: ['HEAD', ...rest], refKinds: ['head', ...kinds] } : { refs: rest, refKinds: kinds })
+    const list = [
+      { hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', ...refs(HASH, ['main', 'origin/main'], ['local', 'remote']), parents: [H2], subject: 'Fix price' },
+      { hash: H2, short: 'bbbbbbb', author: 'Bob', date: '2 hours ago', ...refs(H2, ['feat-login'], ['local']), parents: [H3], subject: 'Add cart' },
+      { hash: H3, short: 'ccccccc', author: 'Cy', date: '3 hours ago', ...refs(H3, ['tag: v0'], ['tag']), parents: [], subject: 'Init' }
+    ]
+    const t = mount({
+      store,
+      extra: {
+        'scm.activeRepo': () => ({ workspaceId: 'w1', active: shown === 'w1' ? '' : shown.slice(4), id: shown, repos: structuredClone(REPOS), truncated: false }),
+        'scm.repos': () => ({ repos: REPOS.map((r) => ({ ...r, worktrees: structuredClone(ROWS) })), truncated: false }),
+        'scm.log': (i) => ({ commits: list, graph: list.map(() => ({ lane: 0, color: 1, top: [], bottom: [], width: 1 })), ...(i.worktrees ? { worktrees } : {}) }),
+        'scm.commitInfo': (i) => { const c = list.find((x) => x.hash === i.hash); return { ...c, email: 'a@x.io', timestamp: 1700000000, message: c.subject } }
+      }
+    })
+    t.stub = JSON.stringify({ v: 1, workspaceId: shown, kind: 'graph', all: true })
+    return t
+  }
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
+  const view = (d) => {
+    const row = (h) => d.querySelector('.g-row[data-hash="' + h + '"]')
+    const chips = (h) => [...row(h).querySelectorAll('.g-badge:not(.g-more)')]
+    const parts = (c) => [...c.children].map((e) => e.classList.contains('g-wt') ? 'wt:' + e.querySelector('svg')?.dataset.icon : e.tagName === 'svg' ? 'ico:' + e.dataset.icon : e.className)
+    const filled = () => [...d.querySelectorAll('.g-row .g-badge.filled')]
+    return { row, chips, parts, filled, chip: (h, name) => chips(h).find((c) => c.textContent === name) }
+  }
+  const TIP1 = 'Worktree: wt1\n/repo.worktrees/wt1'
+  // Task 20, box 1: the tab shows a linked worktree with a detached HEAD: one chip on its HEAD commit, in both layouts.
+  for (const store of [{ graphRefLayout: 'column', graphRefWidth: 600 }, { graphRefLayout: 'message' }]) {
+    const L = store.graphRefLayout
+    const t = detachedTab({ headAt: H2, worktrees: [MAIN, WT1, WT3], shown: 'w1::wt1', store })
+    await t.open(t.stub); await settle()
+    const v = view(t.d)
+    const hd = v.chip(H2, 'HEAD')
+    check(hd && hd.classList.contains('head') && hd.classList.contains('filled') && hd.classList.contains('wt') && v.parts(hd).join() === 'wt:worktree,ico:branch,g-name' && hd.querySelector('.g-wt').getAttribute('title') === TIP1 && !hd.classList.contains('lc'),
+      L + ': the HEAD of the detached worktree the tab shows is one filled HEAD chip, the worktree icon and the divider at its left: ' + (hd ? v.parts(hd).join() : v.row(H2).textContent))
+    check(!v.row(H2).querySelector('.g-badge.worktree') && !v.chip(H2, 'wt1') && v.row(H2).querySelectorAll('[title^="Worktree: wt1"]').length === 1,
+      L + ': no dim worktree chip for the folder the tab shows: ' + v.chips(H2).map((c) => c.textContent).join())
+    check(v.filled().length === 1 && v.filled()[0] === hd, L + ': the HEAD chip is the only filled chip: ' + v.filled().map((c) => c.textContent).join())
+    const wt3 = v.chip(H3, '03')
+    check(wt3 && wt3.classList.contains('worktree') && !wt3.classList.contains('filled'), L + ': another detached linked worktree keeps its dim chip')
+    t.w.close()
+  }
+  // The "+N" list of the row shows the one chip too.
+  {
+    const t = detachedTab({ headAt: H2, worktrees: [MAIN, WT1, WT3], shown: 'w1::wt1', store: { graphRefLayout: 'column', graphRefWidth: 80 } })
+    await t.open(t.stub); await settle()
+    await t.click('.g-row[data-hash="' + H2 + '"] .g-more'); await settle()
+    const items = [...(t.d.getElementById('graphLabelsList')?.querySelectorAll('.g-badge') || [])]
+    const hd = items.find((c) => c.textContent === 'HEAD')
+    check(hd && hd.classList.contains('filled') && hd.firstElementChild?.classList.contains('g-wt') && !items.some((c) => c.classList.contains('worktree')),
+      'the list of every label shows the one filled HEAD chip with its worktree part, and no dim chip for the folder: ' + items.map((c) => c.textContent).join())
+    t.w.close()
+  }
+  // Task 20, box 2: the tab shows the main checkout with a detached HEAD: a filled HEAD chip with no worktree part; the
+  // detached linked worktrees the tab does not show keep their dim chips, never filled.
+  {
+    const MAIN_D = { ...MAIN, branch: null, head: HASH, detached: true }
+    const t = detachedTab({ headAt: HASH, worktrees: [MAIN_D, WT1, WT3], shown: 'w1' })
+    await t.open(t.stub); await settle()
+    const v = view(t.d)
+    const hd = v.chip(HASH, 'HEAD')
+    check(hd && hd.classList.contains('head') && hd.classList.contains('filled') && !hd.querySelector('.g-wt') && !v.row(HASH).querySelector('.g-badge.worktree'),
+      'the detached HEAD of the main checkout is a filled HEAD chip with no worktree part: ' + v.row(HASH).textContent)
+    const wt1 = v.chip(H2, 'wt1'), wt3 = v.chip(H3, '03')
+    check(wt1 && wt1.classList.contains('worktree') && wt1.title === TIP1 && wt3 && wt3.classList.contains('worktree'),
+      'a detached linked worktree the tab does not show keeps its dim chip: ' + v.row(H2).textContent + ' / ' + v.row(H3).textContent)
+    check(v.filled().length === 1 && v.filled()[0] === hd, 'a detached HEAD of another checkout is never filled: ' + v.filled().map((c) => c.textContent).join())
+    t.w.close()
+  }
+  // The main checkout and a linked worktree detached at the same commit: the repo select's row says which one the tab shows.
+  for (const shown of ['w1', 'w1::wt1']) {
+    const MAIN_D = { ...MAIN, branch: null, head: H2, detached: true }
+    const t = detachedTab({ headAt: H2, worktrees: [MAIN_D, WT1, WT3], shown })
+    await t.open(t.stub); await settle()
+    const v = view(t.d)
+    const hd = v.chip(H2, 'HEAD')
+    const inWt = shown !== 'w1'
+    check(hd && hd.classList.contains('filled') && !!hd.querySelector('.g-wt') === inWt && !!v.chip(H2, 'wt1') === !inWt && v.filled().length === 1,
+      shown + ': with the main checkout and wt1 both detached at one commit, the HEAD chip ' + (inWt ? 'has the worktree part and wt1 no dim chip' : 'has no worktree part and wt1 keeps its dim chip') + ': ' + v.chips(H2).map((c) => c.className + ':' + c.textContent).join())
+    t.w.close()
+  }
+}
+
 // ---- GitLanes: full text on hover (D28) ----
 {
   const H2 = 'b'.repeat(40)
