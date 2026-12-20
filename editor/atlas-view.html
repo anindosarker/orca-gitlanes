@@ -573,6 +573,9 @@ const freshAtlas = () => ({
   // What the list on screen was read for (D29): `{ query, refs, all }` of the load that gave it, or null.
   graphListScope: null,
   graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphPrompt: null,
+  // The worktree the graph is filtered to (D37): `{ id, folder, label, ref }` of a worktree picked in the tab's repo
+  // select, or null. Its `ref` is the one picked ref; a change of the refs or the scope drops it.
+  graphWt: null,
   // The open menu of the top bar (D32): 'branches', 'settings' or null.
   graphMenu: null,
   // The hash of the row whose list of every label is open (its "+N" chip), or null.
@@ -1878,7 +1881,7 @@ function graphHeadHTML(graphW) {
 }
 /** What a load of the list reads: the search, else the picked refs, else the branch scope. */
 function graphScopeNow() {
-  return { query: state.graphQuery.trim(), refs: state.graphSelectedRefs.length, all: state.graphAll }
+  return { query: state.graphQuery.trim(), refs: state.graphSelectedRefs.length, all: state.graphAll, wt: state.graphWt }
 }
 /** The line over the list (D29): what the rows on screen were read for and their count, with `+` while more can load.
  *  It names the list on screen, so while a new load runs it still names the old list. */
@@ -1887,7 +1890,9 @@ function graphCountHTML() {
   const zh = state.lang === 'zh'
   const n = state.graphCommits.length
   const more = state.graphHasMore ? '+' : ''
+  // A worktree pick (D37): `Worktree 03 · v1.1/missing-address`.
   const mode = sc.query ? tr('Search results')
+    : sc.wt ? `${tr('Worktree')} ${sc.wt.folder} · ${sc.wt.label}`
     : sc.refs ? (zh ? `${sc.refs} 个分支筛选` : `${sc.refs} ref${sc.refs === 1 ? '' : 's'}`)
     : tr(sc.all ? 'All branches' : 'Current branch')
   const count = zh ? `${n}${more} 个提交` : `${n}${more} commit${n === 1 && !more ? '' : 's'}`
@@ -2051,6 +2056,8 @@ function graphRepos() {
   const rows = graphRepoRows()
   return rows.length > 1 ? rows : []
 }
+/** The id of the row with the check mark: the worktree the graph is filtered to (D37), else the repo the tab shows. */
+const graphPickedId = () => (state.graphWt ? state.graphWt.id : tabRepoId())
 /** The row of the repo or worktree the tab shows; null when the list does not have it (yet). */
 const graphShownRow = () => graphRepoRows().find((row) => row.entry.id === tabRepoId()) || null
 /** The name in the header: the repo the tab shows; a worktree shows the name of its repo, as the panel does. */
@@ -2071,7 +2078,7 @@ function graphRepoPickHTML() {
 function graphRepoListHTML() {
   if (!state.graphRepoOpen) return ''
   return `<div class="graph-repo-list" id="graphRepoList" role="listbox" aria-label="${esc(tr('Repositories'))}">` + graphRepos().map(({ kind, entry: r }) => {
-    const on = r.id === tabRepoId()
+    const on = r.id === graphPickedId()
     const wt = kind === 'wt'
     const label = wt ? r.branch || 'detached @' + r.head : r.name
     const hint = wt ? r.name : r.path || '/'
@@ -2531,17 +2538,39 @@ async function loadGraphWorktrees() {
   } catch (e) { /* the select lists the repos with no worktrees */ }
 }
 /** Shows the repo `id` in the tab: the commits, filters and selection of the old repo are dropped. With `reload`, the
- *  graph is read even for the repo the tab has (the tab had no repo to show). */
-function switchGraphRepo(id, reload) {
+ *  graph is read even for the repo the tab has (the tab had no repo to show). With `wt`, the graph is filtered to that
+ *  worktree (D37). */
+function switchGraphRepo(id, reload, wt) {
   if (!state.stub || state.stub.kind !== 'graph') return
   if (id === tabRepoId() && !reload) { render(); return }
   state.graphRepoId = id
   graphFromTop()
   Object.assign(state, {
-    graphCommits: [], graphLanes: [], graphHasMore: false, graphRefs: null, graphSelectedRefs: [], graphRefPopOpen: false, graphMenu: null, graphPrompt: null,
+    graphCommits: [], graphLanes: [], graphHasMore: false, graphRefs: null, graphSelectedRefs: [], graphWt: null, graphRefPopOpen: false, graphMenu: null, graphPrompt: null,
     graphSelected: null, graphInfo: null, graphFiles: [], graphFilePath: null, graphFileDiff: null, error: null
   })
+  if (wt) setGraphWt(wt)
   loadGraphData(++state.token)
+}
+/**
+ * Filters the graph to the worktree `w` (an entry of `scm.repos` with `worktrees: true`), with no load (D37): the refs
+ * filter gets its branch, or the hash of its detached HEAD, as the one ref.
+ */
+function setGraphWt(w) {
+  const ref = w.branch || w.head
+  state.graphWt = { id: w.id, folder: String(w.name || ''), label: w.branch || 'detached @' + w.head, ref }
+  state.graphSelectedRefs = [ref]
+  state.graphRefPopOpen = false
+  state.graphMenu = null
+}
+/** Shows the whole graph again (D37): All branches, no refs filter. */
+function showWholeGraph() {
+  state.graphWt = null
+  state.graphAll = true
+  state.graphSelectedRefs = []
+  state.graphRefPopOpen = false
+  graphFromTop()
+  loadGraphData(state.token)
 }
 /** Reads the active repo again (the tab came back into view, or the stored repo changed) and follows it. */
 /** Opening the list reads the repos again, so a repo made since the tab opened is in it. */
@@ -2568,21 +2597,34 @@ async function recheckGraphRepo() {
   } catch (e) { /* best effort */ }
 }
 async function pickGraphRepo(id) {
-  // A repo or a linked worktree: a worktree pick is a real pick, as in the panel (D33).
-  const entry = graphRepos().find((row) => row.entry.id === id)
+  const row = graphRepos().find((x) => x.entry.id === id)
   closeGraphRepo(true)
-  if (!entry || id === tabRepoId()) return
+  if (!row) return
+  // The row the tab shows (the repo row while a worktree filters the graph): the whole graph again (D37).
+  if (id === tabRepoId()) { if (state.graphWt) showWholeGraph(); return }
+  // D37: a worktree pick filters the graph to that worktree's branch; the active repo stays, so the panel does not
+  // change. A worktree of another repo makes that repo the active one first, as a pick of its repo row does.
+  const wt = row.kind === 'wt' ? row.entry : null
+  const shown = graphShownRow()
+  if (wt && shown && shown.repo.id === row.repo.id) {
+    if (state.graphWt && state.graphWt.id === id) return
+    setGraphWt(wt)
+    graphFromTop()
+    loadGraphData(state.token)
+    return
+  }
+  const target = wt ? row.repo.id : id
   try {
-    const r = await orca.plugin.request('scm.setActiveRepo', { workspaceId: id })
+    const r = await orca.plugin.request('scm.setActiveRepo', { workspaceId: target })
     if (r && Array.isArray(r.repos)) state.graphRepo = r
-    switchGraphRepo(r && typeof r.id === 'string' ? r.id : id)
+    switchGraphRepo(r && typeof r.id === 'string' ? r.id : target, !!wt, wt)
   } catch (e) { toast(errText(e), true) }
 }
 function openGraphRepo() {
   const list = graphRepos()
   if (!list.length) return
   state.graphRepoOpen = true
-  state.graphRepoFocus = Math.max(0, list.findIndex((row) => row.entry.id === tabRepoId()))
+  state.graphRepoFocus = Math.max(0, list.findIndex((row) => row.entry.id === graphPickedId()))
   render()
 }
 function closeGraphRepo(focusPick) {
@@ -3368,6 +3410,7 @@ document.addEventListener('click', async (e) => {
     }
     if (a === 'graphClearRefs') {
       state.graphSelectedRefs = []
+      state.graphWt = null
       state.graphRefPopOpen = false
       graphFromTop()
       loadGraphData(state.token)
@@ -3536,7 +3579,7 @@ document.addEventListener('click', async (e) => {
       }
       return
     }
-    if (a === 'graphScope') { state.graphAll = act_.dataset.all === '1'; state.graphSelectedRefs = []; state.graphRefPopOpen = false; state.graphMenu = null; graphFromTop(); loadGraphData(state.token); return }
+    if (a === 'graphScope') { state.graphAll = act_.dataset.all === '1'; state.graphSelectedRefs = []; state.graphWt = null; state.graphRefPopOpen = false; state.graphMenu = null; graphFromTop(); loadGraphData(state.token); return }
     if (a === 'graphRefresh') { graphFromTop(); loadGraphData(state.token); return }
     if (a === 'graphMore') { loadMoreGraph(); return }
     // The chip "+N" opens the list of every label of its row; it does not select the commit.
@@ -3855,6 +3898,8 @@ document.addEventListener('change', (e) => {
     const set = new Set(state.graphSelectedRefs)
     if (t.checked) set.add(name); else set.delete(name)
     state.graphSelectedRefs = [...set]
+    // The refs are the user's own now: the worktree filter (D37) is dropped.
+    state.graphWt = null
     graphFromTop()
     loadGraphData(state.token)
   } else if (t.dataset && t.dataset.rbAct !== undefined) {
