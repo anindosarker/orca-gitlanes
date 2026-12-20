@@ -35,14 +35,23 @@ export function refsOf(repoPath) {
   return REFS[repo.name] || REFS.web
 }
 
-/** The linked worktrees of a repo (the panel lists them under its Worktrees group, closed in every scene). */
+/**
+ * The linked worktrees of each repo: `[folder name, branch, changes]`, or `[folder name, null, changes, mark]` for a
+ * worktree with a detached HEAD at the commit `mark` of the history (see `marks` in `history`). Both repo selects list
+ * them under their repo; the Commit Graph marks their chips (D26).
+ */
 const LINKED_WORKTREES = {
-  web: [['web-checkout', 'feat/checkout', 3], ['web-login', 'fix/login-redirect', 0]],
-  api: [['api-cancel', 'feat/order-cancel', 1]]
+  web: [['web-checkout', 'feat/checkout', 3], ['web-login', 'fix/login-redirect', 0], ['web-review', null, 0, 'review']],
+  api: [['api-cancel', 'feat/order-cancel', 1], ['api-bisect', null, 0, 'bisect']]
 }
+/** The linked worktrees of a repo: `{ name, branch, head, detached, changes, path }`; `branch` is null when detached. */
 export function linkedWorktrees(repoPath) {
   const repo = REPOS.find((r) => r.path === repoPath) || REPOS[0]
-  return (LINKED_WORKTREES[repo.name] || []).map(([name, branch, changes]) => ({ name, branch, changes, path: `/work/acme.worktrees/${name}` }))
+  const h = history(repoPath)
+  return (LINKED_WORKTREES[repo.name] || []).map(([name, branch, changes, mark]) => ({
+    name, branch, changes, path: `/work/acme.worktrees/${name}`, detached: !branch,
+    head: branch ? resolveRef(repoPath, branch) || h.head : h.marks[mark]
+  }))
 }
 
 /* ---------- a seeded generator ---------- */
@@ -280,6 +289,8 @@ export function history(repoPath) {
   const older = [...forward].reverse().find((c) => c.parents.length === 2) || forward[forward.length - 1]
   older.labels.push([key === 'api' ? 'tag: v1.8.0' : 'tag: v2.3.0', 'tag'])
   let featured = null
+  // The commits a detached worktree stands at (LINKED_WORKTREES).
+  const marks = {}
   if (key === 'api') {
     // api: feat/order-cancel runs long beside main and takes main in once; fix/token-rotation comes back with a merge;
     // perf/order-index stays open; v1.9.0 is on main below its tip.
@@ -295,6 +306,7 @@ export function history(repoPath) {
     main = commit([main, fix], `Merge pull request #${pr++} from acme/fix/token-rotation`)
     main = commit([main], 'chore(release): 1.9.0')
     label(main, ['tag: v1.9.0', 'tag'])
+    marks.bisect = main
     perf = commit([perf], AUTO)
     label(perf, ['perf/order-index', 'local'])
     feat = commit([feat, main], "Merge branch 'main' into feat/order-cancel")
@@ -318,6 +330,7 @@ export function history(repoPath) {
     fix = commit([fix], top('fix2'))
     feat = commit([feat], top('feat3'))
     main = commit([main, commit([main], top('i18n'))], `Merge pull request #${pr++} from acme/feat/i18n-checkout`)
+    marks.review = main
     feat = commit([feat], top('feat4'))
     label(feat, ['origin/feat/checkout', 'remote'])
     featured = commit([feat], top('featured'), {
@@ -338,7 +351,7 @@ export function history(repoPath) {
   for (const c of forward) c.timestamp += shift
   // Newest first. Each commit is newer than its parents, so this order puts children before parents.
   const list = forward.slice().reverse()
-  const result = { list, byHash, featured, head: main }
+  const result = { list, byHash, featured, head: main, marks }
   histories.set(repoPath, result)
   return result
 }

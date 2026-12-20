@@ -1,6 +1,6 @@
 # GitLanes for Orca
 
-![GitLanes: the Commit Graph of a nested repository in Orca](assets/cover.png)
+![GitLanes: every Git repo in your workspace, one graph away](assets/cover.png)
 
 GitLanes works on every Git repository inside a workspace folder. It started as a fork of [Git Atlas](https://github.com/apple-ouyang/orca-git-atlas) by apple-ouyang, which itself extends [GitScope](https://github.com/Hackoak/GitScope) by Hackoak. GitLanes keeps that history and now lives in its own repository.
 
@@ -23,9 +23,9 @@ GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & C
 - **Stashes, Worktrees, Explorer & GitHub PRs**: Manage stashes, switch linked worktrees, browse branches/remotes/tags/contributors, and review or create GitHub pull requests without leaving Orca.
 - **Bilingual UI**: `uiLanguage` setting supports `auto` (follows Orca's locale), `en`, and `zh-CN`; it is in Orca's Settings and in the Settings menu of the Commit Graph tab.
 
-![The Commit Graph tab: commit lanes, a Branches / Tags column and the details of the selected commit](assets/screenshots/commit-graph.png)
+![Every branch, worktree and tag at a glance: the Commit Graph tab with commit lanes and a Branches / Tags column](assets/screenshots/commit-graph.png)
 
-![The Commit Graph in light mode, with branch names before each message and a diff in the commit details pane](assets/screenshots/with-message.png)
+![Read a commit beside the graph: the Commit Graph in light mode, with branch names before each message and a diff in the commit details pane](assets/screenshots/with-message.png)
 
 ## Nested repositories
 
@@ -38,7 +38,7 @@ GitLanes works on every Git repository inside the workspace folder, like the Rep
 - A workspace with one repository and no linked worktree shows the plain repository name, as before, with no select.
 - A diff, blame or file history tab keeps the repository it was opened for. A workspace has one Commit Graph tab, named after the workspace (`Commit Graph _ <workspace folder>`), and it shows the active repository.
 
-![The Repositories select open in the sidebar: the workspace folder acme and its nested repositories api, docs and web](assets/screenshots/repositories.png)
+![Every repo and worktree in the folder: the repo select of the Commit Graph tab with the nested repositories and their worktrees](assets/screenshots/repositories.png)
 
 ## Install
 

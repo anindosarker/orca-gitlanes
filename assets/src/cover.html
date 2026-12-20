@@ -1,0 +1,101 @@
+<!doctype html>
+<!--
+  The cover of GitLanes (D31), 1600 x 1000, in the style of Tint's cover: a dark gradient with soft glows in the lane
+  colors, the icon and the name at the top left, the tagline under them, and two overlapping windows below: the Commit
+  Graph tab (editor/atlas-view.html) and, in front of it, the GitLanes sidebar (panel/index.html) with its repo select
+  open. Both pages are the real ones, loaded unchanged with the made-up data of demo-data.mjs (stage.mjs).
+
+  When the cover is drawn, the title of this page is `ready`. Served over HTTP by render.mjs.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<title>GitLanes cover</title>
+<script src="bridge.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1600px; height: 1000px; overflow: hidden; }
+  body { position: relative; color: #f4f4f5; font-family: -apple-system, "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+         background: radial-gradient(1200px 800px at 72% 62%, #17171e 0%, #0c0c0f 60%, #070709 100%); }
+  .glow { position: absolute; border-radius: 50%; filter: blur(130px); opacity: .38; }
+  .brand { position: absolute; left: 96px; top: 64px; display: flex; align-items: center; gap: 30px; }
+  .brand img { width: 108px; height: 108px; border-radius: 24px; box-shadow: 0 18px 40px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.1); }
+  .brand h1 { font-size: 120px; font-weight: 800; letter-spacing: -4px; line-height: 1; }
+  .tag { position: absolute; left: 100px; top: 204px; font-size: 40px; font-weight: 500; letter-spacing: -.5px; color: #c9c9d1; }
+  .lanes { position: absolute; right: 100px; top: 78px; width: 330px; height: 120px; }
+
+  /* A window: rounded corners, a soft shadow, a short title bar, then one page of the plugin. */
+  .win { position: absolute; border-radius: 14px; overflow: hidden; display: grid; grid-template-rows: 40px 1fr; background: #0a0a0a;
+         box-shadow: 0 40px 90px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.1); }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 0 14px; background: #161616; border-bottom: 1px solid #262626;
+         font: 500 12.5px/1 -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; color: #acacac; }
+  .bar b { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .bar b:nth-child(1) { background: #ff5f57; } .bar b:nth-child(2) { background: #febc2e; } .bar b:nth-child(3) { background: #28c840; }
+  .bar .tab { margin-left: 18px; height: 28px; padding: 0 12px; border-radius: 6px; display: flex; align-items: center; gap: 8px; background: #2a2a2a; color: #f0f0f0; }
+  .bar .tab .x { margin-left: 4px; opacity: .6; }
+  .bar .ico { width: 30px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 6px; }
+  .bar .ico.on { background: #2a2a2a; color: #f0f0f0; }
+  .bar .name { margin-left: 6px; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; }
+  .bar svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .page { position: relative; min-height: 0; overflow: hidden; }
+  /* The pages are drawn 1.15 times their size, so their text reads well on the cover: each frame is laid out at the
+     size of the window over 1.15, then scaled up to fill it. */
+  iframe { position: absolute; left: 0; top: 0; width: calc(100% / 1.15); height: calc(100% / 1.15); transform: scale(1.15); transform-origin: 0 0;
+           border: 0; display: block; background: #0a0a0a; }
+  #graphWin { left: 90px; top: 300px; width: 1040px; height: 640px; }
+  #panelWin { left: 1080px; top: 352px; width: 430px; height: 606px; }
+</style>
+</head>
+<body>
+<script type="module">
+import * as D from './demo-data.mjs'
+import { ICON, LANES, EDITOR_URL, PANEL_URL, startWorker, loadPage, driver, sleep } from './stage.mjs'
+
+// The Commit Graph in the Column layout; the panel's lower part short, so the repo list has the room.
+startWorker(D, 'web', { graphRefLayout: 'column', graphRefWidth: 230, bottomHeight: 200 })
+
+const glows = [[LANES[0], 1060, 520, 480], [LANES[1], 520, 600, 420], [LANES[3], 60, 400, 380], [LANES[2], 1280, -140, 360]]
+// Four lanes that branch and merge, in the lane colors: the small mark at the top right (Tint has its swatches there).
+const lanes = `<svg class="lanes" viewBox="0 0 330 120" fill="none" stroke-width="5" stroke-linecap="round">
+  <path d="M10 24H320" stroke="${LANES[0]}"/>
+  <path d="M60 24C90 24 90 60 120 60H250C280 60 280 24 310 24" stroke="${LANES[1]}"/>
+  <path d="M110 60C140 60 140 96 170 96H230" stroke="${LANES[3]}"/>
+  <path d="M230 96C260 96 260 60 290 60" stroke="${LANES[3]}"/>
+  <g stroke="#0c0c0f" stroke-width="4">
+    <circle cx="10" cy="24" r="10" fill="${LANES[0]}"/><circle cx="160" cy="24" r="10" fill="${LANES[0]}"/><circle cx="320" cy="24" r="10" fill="${LANES[0]}"/>
+    <circle cx="150" cy="60" r="10" fill="${LANES[1]}"/><circle cx="220" cy="60" r="10" fill="${LANES[1]}"/>
+    <circle cx="200" cy="96" r="10" fill="${LANES[3]}"/>
+  </g>
+</svg>`
+document.body.insertAdjacentHTML('beforeend',
+  glows.map(([c, x, y, d]) => `<i class="glow" style="left:${x}px;top:${y}px;width:${d}px;height:${d}px;background:${c}"></i>`).join('') +
+  `<div class="brand"><img src="../icon.png" alt=""><h1>GitLanes</h1></div>
+  <div class="tag">Every Git repo in your workspace, one graph away.</div>
+  ${lanes}
+  <div class="win" id="graphWin">
+    <div class="bar"><b></b><b></b><b></b><span class="tab">${ICON.branch}Commit Graph _ acme.gitlanes<span class="x">×</span></span></div>
+    <div class="page"><iframe id="editor" title="Commit Graph"></iframe></div>
+  </div>
+  <div class="win" id="panelWin">
+    <div class="bar"><span class="ico">${ICON.files}</span><span class="ico">${ICON.search}</span><span class="ico on">${ICON.branch}</span><span class="ico">${ICON.check}</span><span class="name">GitLanes</span></div>
+    <div class="page"><iframe id="panel" title="GitLanes"></iframe></div>
+  </div>`)
+
+const editor = document.getElementById('editor')
+const panel = document.getElementById('panel')
+const go = driver(D, editor, panel)
+
+async function run() {
+  await Promise.all([loadPage(editor, EDITOR_URL, 'editor', 'dark'), loadPage(panel, PANEL_URL, 'panel', 'dark')])
+  await go.graphReady('web')
+  await go.panelReady('web')
+  await go.closeDetails()
+  await go.openPanelRepos()
+  await document.fonts.ready
+  await sleep(300)
+  document.title = 'ready'
+}
+run().catch((e) => { document.title = 'error: ' + (e && e.message ? e.message : e) })
+</script>
+</body>
+</html>

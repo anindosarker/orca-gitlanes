@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// Makes the store images of GitLanes from window.html: the cover, the three screenshots and the demo GIF.
+// Makes the store images of GitLanes: the cover from cover.html, the three screenshots and the demo GIF from window.html.
 //
-//   node assets/src/render.mjs            every image
+//   node assets/src/render.mjs            the four store images: the cover and the three screenshots
 //   node assets/src/render.mjs cover      one image: cover, commit-graph, repositories, with-message or demo
+//
+// The demo GIF is made only when it is named (`node assets/src/render.mjs demo`): the README keeps the GIF it has.
 //
 // Needs Node 22 or later, the Google Chrome app (/Applications/Google Chrome.app, or the path in CHROME_PATH) and,
 // for the demo GIF and a PNG over its size limit, ffmpeg. No package: Chrome runs headless with a profile of its own
@@ -19,14 +21,16 @@ const REPO = resolve(HERE, '..', '..')
 const ASSETS = join(REPO, 'assets')
 const KB = 1024
 
-/** Each image: its file, its scene and theme, and its size limit in bytes. */
+/** Each image: its file, the page and scene that draw it, its theme, and its size limit in bytes. */
 const IMAGES = {
-  cover: { out: 'cover.png', scene: 'cover', theme: 'dark', limit: 1024 * KB },
-  'commit-graph': { out: 'screenshots/commit-graph.png', scene: 'commit-graph', theme: 'dark', limit: 1536 * KB },
-  repositories: { out: 'screenshots/repositories.png', scene: 'repositories', theme: 'dark', limit: 1536 * KB },
-  'with-message': { out: 'screenshots/with-message.png', scene: 'with-message', theme: 'light', limit: 1536 * KB },
-  demo: { out: 'demo.gif', scene: 'demo', theme: 'dark', limit: 1500 * KB }
+  cover: { out: 'cover.png', page: 'cover.html', scene: 'cover', theme: 'dark', limit: 1024 * KB },
+  'commit-graph': { out: 'screenshots/commit-graph.png', page: 'window.html', scene: 'commit-graph', theme: 'dark', limit: 1536 * KB },
+  repositories: { out: 'screenshots/repositories.png', page: 'window.html', scene: 'repositories', theme: 'dark', limit: 1536 * KB },
+  'with-message': { out: 'screenshots/with-message.png', page: 'window.html', scene: 'with-message', theme: 'light', limit: 1536 * KB },
+  demo: { out: 'demo.gif', page: 'window.html', scene: 'demo', theme: 'dark', limit: 1500 * KB }
 }
+// The images the command makes when it names none: the cover and the screenshots of the store page.
+const STORE = ['cover', 'commit-graph', 'repositories', 'with-message']
 // The frames of the demo GIF and how long each one shows, in seconds (10.4 s in all).
 const DEMO_FRAMES = [2.0, 1.4, 1.0, 1.8, 1.0, 1.2, 2.0]
 
@@ -37,7 +41,7 @@ function die(line) {
 
 const names = process.argv.slice(2)
 for (const n of names) if (!IMAGES[n]) die(`Unknown image "${n}". Pick from: ${Object.keys(IMAGES).join(', ')}.`)
-const wanted = names.length ? names : Object.keys(IMAGES)
+const wanted = names.length ? names : STORE
 
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 if (!existsSync(chrome)) die(`Google Chrome not found at ${chrome}: install it, or set CHROME_PATH to the Chrome program.`)
@@ -57,7 +61,7 @@ const server = createServer((req, res) => {
   res.end(readFileSync(path))
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
-const base = `http://127.0.0.1:${server.address().port}/assets/src/window.html`
+const base = `http://127.0.0.1:${server.address().port}/assets/src/`
 
 /* ---------- headless Chrome over the DevTools protocol ---------- */
 const profile = mkdtempSync(join(tmpdir(), 'gitlanes-render-'))
@@ -108,12 +112,12 @@ await cdp('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
 await cdp('Emulation.setLocaleOverride', { locale: 'en-US' })
 await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
 
-/** Draws a scene and returns it as PNG bytes. */
-async function shoot(scene, theme, frame, gif) {
+/** Draws a scene of a page and returns it as PNG bytes. */
+async function shoot(page, scene, theme, frame, gif) {
   const [w, h, scale] = gif ? [960, 600, 2] : [1600, 1000, 1]
   await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: scale, mobile: false })
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
-  await cdp('Page.navigate', { url: `${base}?scene=${scene}&theme=${theme}&frame=${frame}` })
+  await cdp('Page.navigate', { url: `${base}${page}?scene=${scene}&theme=${theme}&frame=${frame}` })
   let title = ''
   for (let i = 0; i < 600; i++) {
     await sleep(100)
@@ -147,7 +151,7 @@ async function makeDemo(file) {
   try {
     let list = ''
     for (let n = 0; n < DEMO_FRAMES.length; n++) {
-      writeFileSync(join(dir, `frame-${n}.png`), await shoot('demo', 'dark', n, true))
+      writeFileSync(join(dir, `frame-${n}.png`), await shoot('window.html', 'demo', 'dark', n, true))
       list += `file 'frame-${n}.png'\nduration ${DEMO_FRAMES[n]}\n`
     }
     // The concat list needs the last file twice so its duration counts.
@@ -168,7 +172,7 @@ try {
     const img = IMAGES[name]
     const file = join(ASSETS, img.out)
     if (name === 'demo') await makeDemo(file)
-    else writePng(file, await shoot(img.scene, img.theme, 0, false), img.limit)
+    else writePng(file, await shoot(img.page, img.scene, img.theme, 0, false), img.limit)
     const size = statSync(file).size
     console.log(`${img.out}: ${Math.round(size / KB)} KB`)
     if (size > img.limit) die(`${img.out} is over its limit of ${img.limit / KB} KB.`)
