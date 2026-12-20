@@ -820,7 +820,11 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     files: [{ path: 'src/a.ts', status: 'M', added: 2, removed: 1 }], lang,
     extra: {
       'scm.log': () => ({ commits, graph: commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 })) }),
-      'scm.commitInfo': (i) => { const c = commits.find((x) => x.hash === i.hash); return { ...c, email: 'a@x.io', timestamp: 1700000000, message: c.subject } }
+      'scm.commitInfo': (i) => { const c = commits.find((x) => x.hash === i.hash); return { ...c, email: 'a@x.io', timestamp: 1700000000, message: c.subject } },
+      'scm.copy': () => ({ copied: true }),
+      'scm.commitDiffOpen': () => ({ opened: true }),
+      'scm.fileBlameOpen': () => ({ opened: true }),
+      'scm.open': () => ({ opened: true })
     }
   })
   const t = graphTab()
@@ -840,7 +844,36 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await tick()
   check(d.querySelector('.g-row.sel')?.dataset.hash === HASH && d.querySelector('.graph-inspector .subject')?.textContent === 'Fix price', 'with the pane open a Refresh keeps it open with that commit (D27)')
   const b = closeBtns()[0]
-  check(closeBtns().length === 1 && b.textContent === '×' && b.title === 'Close details' && b.getAttribute('aria-label') === 'Close details', 'the pane of a selected commit has one close button × with the title and aria-label Close details')
+  check(closeBtns().length === 1 && b.textContent === '' && b.querySelector('svg[data-icon="close"]') !== null && b.title === 'Close details' && b.getAttribute('aria-label') === 'Close details', 'the pane of a selected commit has one close button, the codicon close, with the title and aria-label Close details')
+
+  // D34: the pane has icon buttons with hover titles, no text buttons; each keeps the action of its old text button.
+  const pane = d.querySelector('.graph-inspector')
+  const iconBtn = (act, n = 0) => pane.querySelectorAll(`[data-act="${act}"]`)[n]
+  const isIcon = (el, icon, label) => !!el && el.classList.contains('gi-ib') && el.textContent.trim() === '' &&
+    el.querySelector(`svg[data-icon="${icon}"], svg[data-file-icon="${icon}"]`) !== null && el.title === label && el.getAttribute('aria-label') === label
+  const sha = iconBtn('copySha'), msg = iconBtn('copyCommitMsg'), tab = iconBtn('graphOpenCommitTab')
+  check(isIcon(sha, 'copy', 'Copy SHA') && sha.closest('.gi-sha')?.querySelector('.hash')?.textContent === 'aaaaaaa', 'Copy SHA is the codicon copy beside the short hash, with its title and aria-label (D34)')
+  check(isIcon(msg, 'copy', 'Copy Commit Message') && msg.closest('.gi-title')?.querySelector('.subject')?.textContent === 'Fix price', 'Copy Commit Message is the codicon copy beside the title, with its title and aria-label (D34)')
+  check(isIcon(tab, 'link-external', 'Open in Tab') && tab.closest('.gi-tools')?.querySelector('[data-act="graphCloseDetails"]') === b, 'Open in Tab is the codicon link-external beside the close button (D34)')
+  const parent = pane.querySelector('[data-act="graphSelect"]')
+  const textBtns = [...pane.querySelectorAll('button')].filter((x) => x.textContent.trim() !== '' && x !== parent && !x.closest('.seg'))
+  check(textBtns.length === 0, 'the pane has no text buttons but the parent chips (D34): ' + textBtns.map((x) => x.textContent.trim()).join(', '))
+  check(parent?.classList.contains('hash') && parent.textContent === 'bbbbbbb', 'a parent hash stays a chip (D34)')
+  const fileRow = pane.querySelector('.gi-file')
+  check(fileRow.querySelector('.gi-ficon svg[data-file-icon="file"]') !== null && fileRow.lastElementChild.matches('.letter') && fileRow.lastElementChild.textContent === 'M' &&
+    isIcon(fileRow.querySelector('[data-act="openFile"]'), 'open', 'Open File') && isIcon(fileRow.querySelector('[data-act="graphFileBlame"]'), 'branch', 'Open Blame') &&
+    isIcon(fileRow.querySelector('[data-act="graphOpenFileTab"]'), 'external', 'Open in Tab'), 'a changed file has the icons of the panel Changes list: the file icon, Open File, Open Blame, Open in Tab and the status letter last (D34)')
+  const before = t.calls.length
+  await t.click('.graph-inspector [data-act="copySha"]')
+  await t.click('.graph-inspector [data-act="copyCommitMsg"]')
+  await t.click('.graph-inspector [data-act="graphOpenCommitTab"]')
+  await t.click('.graph-inspector .gi-file [data-act="openFile"]')
+  await t.click('.graph-inspector .gi-file [data-act="graphFileBlame"]')
+  await t.click('.graph-inspector .gi-file [data-act="graphOpenFileTab"]')
+  const acted = t.calls.slice(before).filter(([n]) => n.startsWith('scm.'))
+    .map(([n, i]) => [n, i.text === HASH ? 'HASH' : i.text, i.hash === HASH ? 'HASH' : i.hash, i.rev === HASH ? 'HASH' : i.rev, i.path, i.tab].filter(Boolean).join(' '))
+  check(acted.join('|') === 'scm.copy HASH|scm.copy Fix price|scm.commitDiffOpen HASH|scm.open src/a.ts|scm.fileBlameOpen HASH src/a.ts blame|scm.commitDiffOpen HASH src/a.ts',
+    'the icon buttons copy the SHA and the message, open the commit, the file, its blame and its diff in a tab, and load no file diff in the pane: ' + acted.join('|'))
   await t.click('[data-act="graphCloseDetails"]')
   check(closed(), 'a click on the close button removes the pane and the selected row, and the graph rows stay')
   check(d.querySelector('.graph-split')?.classList.contains('details-closed'), 'with the pane closed .graph-split has the closed class')
@@ -884,6 +917,9 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await zh.click('.g-row[data-hash="' + HASH + '"]')
   await tick()
   check(zh.d.querySelector('[data-act="graphCloseDetails"]')?.title === '关闭详情', 'with the UI language Chinese the close button title is 关闭详情')
+  const zhTips = ['copySha', 'copyCommitMsg', 'graphOpenCommitTab', 'openFile', 'graphFileBlame', 'graphOpenFileTab']
+    .map((a) => { const el = zh.d.querySelector(`.graph-inspector [data-act="${a}"]`); return el && el.title === el.getAttribute('aria-label') ? el.title : '?' })
+  check(zhTips.join('|') === '复制 SHA|复制提交消息|新标签页打开|打开原文|查看 Blame|新标签页打开', 'with the UI language Chinese the icon buttons of the pane have Chinese titles and aria-labels (D34): ' + zhTips.join('|'))
   zh.w.close()
 
   // Module 1.6.3 (D27): graph rows take the keyboard focus; Enter or Space opens the pane, the arrows move the focus.
