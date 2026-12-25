@@ -2,6 +2,11 @@
 
 All notable changes are listed here.
 
+## [Unreleased]
+
+### Added
+- **Status Bar Button**: a `GitLanes` button with a branch icon at the left side of Orca's status bar opens the Commit Graph of the repository the panel shows, as the command `GitLanes: Open Commit Graph` does. GitLanes now needs Orca 1.4.300 or later.
+
 ## [2.1.0] - 2026-12-20
 
 ### Changed
