@@ -37,7 +37,7 @@
     }
   ],
   "engines": {
-    "orca": ">=1.4.274"
+    "orca": ">=1.4.300"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -72,6 +72,16 @@
         "id": "openGraph",
         "title": "GitLanes: Open Commit Graph",
         "when": "workspace"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "open-graph",
+        "text": "GitLanes",
+        "icon": "branch",
+        "tooltip": "Open Commit Graph",
+        "alignment": "left",
+        "command": "openGraph"
       }
     ],
     "settings": [
