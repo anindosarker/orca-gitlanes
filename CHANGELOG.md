@@ -5,9 +5,13 @@ All notable changes are listed here.
 ## [Unreleased]
 
 ### Changed
+- **Graph Picks Change Only the Graph**: a pick of a repository in the repo select of the Commit Graph tab shows its whole history there, and a pick of a worktree shows the history of its repository filtered to that worktree, also when it belongs to another repository; the panel keeps its repository, where such a pick switched both before. A switch in the panel no longer changes an open Commit Graph tab, and `GitLanes: Open Commit Graph` (the panel button, the status bar button and the command) shows the panel's repository in it. A pick in the panel's repo select stays a real switch.
+
+## [2.2.1] - 2026-12-25
+
+### Changed
 - **Status Bar Button on the Right**: the `GitLanes` button sits in the right group of Orca's status bar, beside the items of other plugins, not at the far left. GitLanes again needs Orca 1.4.274 or later, not 1.4.300.
 - **Deeper Graph Lane Colors**: the lanes of the Commit Graph tab and of the panel's graph use the deeper colors of the Git Graph extension of VS Code, twelve in place of eight, with blue still first. The branch and tag chips and the initials of a person take their color from the same list.
-- **Graph Picks Change Only the Graph**: a pick of a repository in the repo select of the Commit Graph tab shows its whole history there, and a pick of a worktree shows the history of its repository filtered to that worktree, also when it belongs to another repository; the panel keeps its repository, where such a pick switched both before. A switch in the panel no longer changes an open Commit Graph tab, and `GitLanes: Open Commit Graph` (the panel button, the status bar button and the command) shows the panel's repository in it. A pick in the panel's repo select stays a real switch.
 
 ### Fixed
 - **Graph Dots Without Border**: a commit dot of the full-width Commit Graph tab is a filled circle in its lane color; it had a ring in the text color around it, white on a dark theme.

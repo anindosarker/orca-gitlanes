@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "gitlanes",
   "name": "GitLanes",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & Compare, Stashes, Worktrees, and GitHub Pull Requests for Orca — bilingual (EN / 中文). GitLanes is a fork of Git Atlas that works on every repository inside a workspace folder.",
   "license": "MIT",
   "author": {
