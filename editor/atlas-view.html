@@ -429,7 +429,7 @@
   .g-badge.remote { border-color: #a78bfa; color: #c4b5fd; }
   .g-badge.tag { border-color: #d19a66; color: #e5c07b; }
   .g-badge.other { border-style: dashed; color: var(--dim); }
-  /* A chip in the color of its row's lane (--lc). The lane colors are light, so on a light theme the text is darker. */
+  /* A chip in the color of its row's lane (--lc). Some lane colors are light, so on a light theme the text is darker. */
   .g-badge.lc { border-color: var(--lc); color: var(--lc); }
   /* D26: the current branch is a filled chip; a linked worktree with a detached HEAD has a chip of its own, in the dim color. */
   .g-badge.filled { background: #3b82f6; border-color: #3b82f6; color: #fff; }
@@ -1665,7 +1665,7 @@ function blamePageHTML() {
 }
 
 /* ---------- GitLanes: Full-width Commit Graph renderer ---------- */
-const GRAPH_COLORS = ['#4fc1ff', '#c678dd', '#e5c07b', '#98c379', '#e06c75', '#56b6c2', '#d19a66', '#61afef']
+const GRAPH_COLORS = ['#0085d9', '#d9008f', '#00d90a', '#d98500', '#a300d9', '#ff0000', '#00d9cc', '#e138e8', '#85d900', '#dc5b23', '#6f24d6', '#ffcc00']
 function graphLaneSVG(g) {
   if (!g) return ''
   const W = 12, H = 28, mid = H / 2, w = Math.max(1, g.width) * W + 6

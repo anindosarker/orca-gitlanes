@@ -26,7 +26,7 @@ const commits = [
 ]
 const graph = [
   { lane: 0, color: 0, top: [], bottom: [{ from: 0, to: 0, color: 0 }], width: 1 },
-  { lane: 0, color: 0, top: [{ from: 0, to: 0, color: 0 }], bottom: [], width: 1 }
+  { lane: 0, color: 1, top: [{ from: 0, to: 0, color: 0 }], bottom: [], width: 1 }
 ]
 const DAY = 86400000
 const pr = (number, extra = {}) => ({ number, title: `PR ${number}`, url: `https://github.com/acme/app/pull/${number}`, state: 'OPEN', draft: false, author: 'ada', head: 'feat/x', base: 'main', updatedAt: new Date(Date.now() - 2 * DAY).toISOString(), checks: 'none', review: null, ...extra })
@@ -158,6 +158,11 @@ check(d.querySelector('#stashes .file') === null && /Stashes/.test(d.getElementB
 check(d.querySelector('#explorer .tabs') === null && !calls.some(([n]) => n.startsWith('scm.explore')), 'Explorer starts closed and is not fetched')
 await click('[data-act="toggle"][data-key="graph"]')
 check(d.querySelectorAll('#graph .glane').length === 2, 'graph lanes rendered once opened')
+{
+  const [first, second] = [...d.querySelectorAll('#graph .glane')]
+  const dot = (g) => { const c = g.querySelector('circle'); return c.getAttribute('stroke') === 'none' ? c.getAttribute('fill') : c.getAttribute('stroke') }
+  check(first.querySelector('path').getAttribute('stroke') === '#0085d9' && dot(first) === '#0085d9' && dot(second) === '#d9008f', 'the first lane is #0085d9 and the second #d9008f (D43): ' + [first, second].map(dot).join())
+}
 check(calls.some(([n]) => n === 'scm.log'), 'opening the Graph fetches it')
 check(d.querySelector('#graph .glane').style.marginRight === '' && /margin-right:\s*8px/.test(d.querySelector('style').textContent), 'graph keeps a gap between lanes and message')
 check(d.querySelector('.subject b') === null && d.querySelector('.subject').textContent.includes('<b>commit</b>'), 'subject HTML is escaped, not injected')

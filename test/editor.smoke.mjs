@@ -1784,8 +1784,8 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     { hash: H3, short: 'ccccccc', author: 'Cy', date: '3 hours ago', refs: ['origin/dev'], refKinds: ['remote'], parents: [], subject: 'Init' },
     ...Array.from({ length: 20 }, (_, i) => ({ hash: hex(i), short: hex(i).slice(-7), author: 'Ada', date: '1 day ago', refs: [], refKinds: [], parents: [], subject: 'Old ' + i }))
   ]
-  // Row 0 is on the lane with color index 2 and 1 lane wide; row 1 is 4 lanes wide.
-  const graph = commits.map((_, i) => ({ lane: 0, color: i === 0 ? 2 : 0, top: [], bottom: [], width: i === 1 ? 4 : 1 }))
+  // Row 0 is on the lane with color index 2 and 1 lane wide; row 1 is 4 lanes wide; row 2 is on the lane with color index 1.
+  const graph = commits.map((_, i) => ({ lane: 0, color: i === 0 ? 2 : i === 2 ? 1 : 0, top: [], bottom: [], width: i === 1 ? 4 : 1 }))
   const colTab = (store = {}, lang) => {
     const t = mount({
       files: [{ path: 'src/a.ts', status: 'M', added: 2, removed: 1 }], lang, store,
@@ -1823,13 +1823,15 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   const dots = [...d.querySelectorAll('.g-row .g-cell-graph svg.g-lane circle')]
   check(dots.length === commits.length && dots.every((c) => c.getAttribute('stroke') === 'none' && c.getAttribute('fill')),
     'the dot of each row is a filled circle with no border (D42): ' + dots[0]?.outerHTML)
+  const dotOf = (h) => row(h).querySelector('svg.g-lane circle').getAttribute('fill')
+  check(dotOf(H2) === '#0085d9' && dotOf(H3) === '#d9008f', 'the first lane is #0085d9 and the second #d9008f (D43): ' + [H2, H3].map(dotOf).join())
   const icon = (c) => c.querySelector('svg.g-ico')?.dataset.icon
   const [cMain, cLocal, cRemote, cTag] = chipsOf(HASH)
   check(new Set([icon(cLocal), icon(cRemote), icon(cTag)]).size === 3 && icon(cRemote) === 'remote' && icon(cTag) === 'tag' && icon(cLocal) === 'branch',
     'the chips of a local branch, a remote branch and a tag have three different icons: ' + [cLocal, cRemote, cTag].map(icon).join())
   check([cMain, cLocal, cRemote, cTag].map((c) => c.textContent).join() === 'main,feature/x,origin/main,v1', 'the chip text is the name without HEAD -> and without tag: ' + chipsOf(HASH).map((c) => c.textContent).join())
-  check([cLocal, cRemote, cTag].every((c) => /(^|;)\s*--lc:\s*#e5c07b/i.test(c.getAttribute('style')) && c.classList.contains('lc')),
-    'the chips of the row on the lane with color index 2 have the color GRAPH_COLORS[2] #e5c07b: ' + cLocal.getAttribute('style'))
+  check([cLocal, cRemote, cTag].every((c) => /(^|;)\s*--lc:\s*#00d90a/i.test(c.getAttribute('style')) && c.classList.contains('lc')),
+    'the chips of the row on the lane with color index 2 have the color GRAPH_COLORS[2] #00d90a: ' + cLocal.getAttribute('style'))
   check(cMain.classList.contains('head') && !cMain.classList.contains('lc') && !cMain.getAttribute('style'), 'the chip of the current branch has the class of the head mark')
   // D20: the lane colors are light, so the chip text on a light theme is a darker shade of the lane, in both layouts.
   const css = d.querySelector('style').textContent

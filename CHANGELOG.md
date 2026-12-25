@@ -6,6 +6,7 @@ All notable changes are listed here.
 
 ### Changed
 - **Status Bar Button on the Right**: the `GitLanes` button sits in the right group of Orca's status bar, beside the items of other plugins, not at the far left. GitLanes again needs Orca 1.4.274 or later, not 1.4.300.
+- **Deeper Graph Lane Colors**: the lanes of the Commit Graph tab and of the panel's graph use the deeper colors of the Git Graph extension of VS Code, twelve in place of eight, with blue still first. The branch and tag chips and the initials of a person take their color from the same list.
 
 ### Fixed
 - **Graph Dots Without Border**: a commit dot of the full-width Commit Graph tab is a filled circle in its lane color; it had a ring in the text color around it, white on a dark theme.
