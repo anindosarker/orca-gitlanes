@@ -832,7 +832,9 @@ declare module 'orca' {
   interface PluginPanelEvents {
     /** Posted when the focused workspace changes, so panels reload. */
     'scm.refresh': { workspaceId: string | null }
-    /** The stored active repo of a workspace changed; the panel and every Commit Graph tab follow it. */
+    /** The stored active repo of a workspace changed; the panel follows it. An open Commit Graph tab keeps its repo (D44). */
     'scm.activeRepoChanged': ActiveRepoChanged
+    /** Open Commit Graph was asked for a workspace: its open Commit Graph tab shows the repo `id`, the active one (D44). */
+    'scm.graphShow': { workspaceId: string; id: RepoId }
   }
 }

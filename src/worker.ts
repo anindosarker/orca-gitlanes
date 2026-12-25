@@ -678,8 +678,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   /**
-   * Makes `path` the active repo of a workspace: stored, and posted as `scm.activeRepoChanged` to the panel and every
-   * Commit Graph tab when it changed.
+   * Makes `path` the active repo of a workspace: stored, and posted as `scm.activeRepoChanged` to the panel when it
+   * changed.
    */
   async function setActive(workspaceId: string, path: string): Promise<void> {
     const before = await storedActive(workspaceId)
@@ -2512,6 +2512,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     const stub = all === undefined ? { workspaceId, kind: 'graph' } : { workspaceId, kind: 'graph', all }
     const relative = await writeDiffStub(root, stub, `Commit Graph — ${name}`, { replace: true, inRepo })
     await openInEditor(workspaceId, relative)
+    // A tab that was open keeps the repo picked in it (D44), and the stub may not have changed: this post brings it back
+    // to the active repo. A new tab reads the active repo itself.
+    const shown = await activeReply(workspaceId)
+    orca.panels.post('scm.graphShow', { workspaceId: shown.workspaceId, id: shown.id })
     return name
   }
 

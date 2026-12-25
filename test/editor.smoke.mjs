@@ -1272,7 +1272,7 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(rbSent.length === 1 && rbSent[0].entries[0].hash === 'd'.repeat(40) && rbSent[0].entries[1].action === 'reword' && rbSent[0].entries[1].message === 'rewritten title', 'Start Rebase sends reordered & reworded plan: ' + JSON.stringify(rbSent[0]))
 }
 
-// ---- the repo select in the Commit Graph tab: it follows the active repo of the workspace, both ways ----
+// ---- the repo select in the Commit Graph tab: it opens on the active repo of the workspace, then a pick changes only the tab (D44) ----
 {
   const REPOS = [
     { id: 'w1', path: '', name: 'demo', isRoot: true },
@@ -1362,36 +1362,47 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await t.key(t.d.activeElement, 'Escape')
   check(!t.list() && t.d.activeElement === t.pick() && t.pick().textContent === 'orca-plugin', 'Escape closes the list and leaves the repo')
 
-  // Keyboard pick of the root repo: the worker is told, the graph switches.
+  // Keyboard pick of the root repo: only the graph switches (D44).
   let n = t.calls.length
   await t.key(t.pick(), 'ArrowDown')
   check(t.list() && t.d.activeElement === t.opts()[1], 'ArrowDown on the focused select opens the list')
   await t.key(t.d.activeElement, 'ArrowUp')
   await t.key(t.d.activeElement, 'Enter')
-  check(t.after(n, 'scm.setActiveRepo')[0]?.[1].workspaceId === 'w1' && t.worker.active === '', 'Enter on demo makes the root repo the active repo of the workspace: ' + JSON.stringify(t.after(n, 'scm.setActiveRepo')[0]?.[1]))
+  check(!t.after(n, 'scm.setActiveRepo').length && t.worker.active === 'orca-plugin', 'D44: Enter on demo sends no scm.setActiveRepo, the active repo stays orca-plugin: ' + t.worker.active)
   check(!t.list() && t.pick()?.textContent === 'demo' && t.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1' && t.d.querySelector('.g-row')?.textContent.includes('In w1'), 'the tab shows the graph of the root repo')
   check(t.d.activeElement === t.pick(), 'the focus is back on the select')
 
   // A click pick of tint-like nested repo.
   n = t.calls.length
   await t.click(t.pick()); await t.click(t.opts()[2])
-  check(t.after(n, 'scm.setActiveRepo')[0]?.[1].workspaceId === 'w1::tmp/orca' && t.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca' && t.pick()?.textContent === 'orca', 'a click on orca switches the graph and the active repo to tmp/orca')
+  check(!t.after(n, 'scm.setActiveRepo').length && t.worker.active === 'orca-plugin' && t.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca' && t.pick()?.textContent === 'orca', 'D44: a click on orca switches the graph to tmp/orca and leaves the active repo')
+  await t.click(t.d.querySelector('.g-row'))
+  check(t.after(n, 'scm.commitInfo')[0]?.[1].workspaceId === 'w1::tmp/orca' && t.after(n, 'scm.commitFiles')[0]?.[1].workspaceId === 'w1::tmp/orca' && t.d.querySelector('.graph-inspector .subject')?.textContent === 'S', 'D44: a click on a row opens the commit details, read from tmp/orca')
+  const others = t.calls.slice(n).filter(([c, i]) => i && i.workspaceId && c !== 'scm.activeRepo' && c !== 'scm.repos' && i.workspaceId !== 'w1::tmp/orca')
+  check(!others.length, 'every request of the tab after the pick holds tmp/orca: ' + others.map(([c, i]) => c + ' ' + i.workspaceId).join(', '))
 
-  // A pick in the sidebar reaches the tab as the worker's post.
+  // A switch in the panel, its stored repo and the tab coming back into view do not change the tab (D44).
   n = t.calls.length
-  await t.post('scm.activeRepoChanged', { workspaceId: 'w1', active: 'orca-plugin', id: 'w1::orca-plugin' })
-  check(t.pick()?.textContent === 'orca-plugin' && t.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::orca-plugin' && !t.after(n, 'scm.setActiveRepo').length, 'a pick in the sidebar switches the tab to orca-plugin, and nothing is sent back')
-  const others = t.calls.slice(n).filter(([c, i]) => i && i.workspaceId && c !== 'scm.activeRepo' && i.workspaceId !== 'w1::orca-plugin')
-  check(!others.length, 'every request of the tab after the switch holds orca-plugin: ' + others.map(([c, i]) => c + ' ' + i.workspaceId).join(', '))
-  n = t.calls.length
-  await t.post('scm.activeRepoChanged', { workspaceId: 'w2', active: '', id: 'w2' })
-  check(t.pick()?.textContent === 'orca-plugin' && !t.after(n, 'scm.log').length, 'a change of another workspace is ignored')
-
-  // Should a post miss the tab, the stored repo changing catches it up.
-  t.worker.active = 'tmp/orca'
-  n = t.calls.length
+  t.worker.active = ''
+  await t.post('scm.activeRepoChanged', { workspaceId: 'w1', active: '', id: 'w1' })
   await t.storageChanged('active:w1')
-  check(t.pick()?.textContent === 'orca' && t.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca', 'a change of the stored active repo switches the tab too')
+  t.d.dispatchEvent(new t.w.Event('visibilitychange')); await t.settle()
+  check(t.pick()?.textContent === 'orca' && !t.after(n, 'scm.log').length && t.d.querySelector('.g-row')?.textContent.includes('In w1::tmp/orca'), 'D44: a later switch in the panel does not change the open tab')
+  // A pick of a repo shows its whole history: a tab on Current branch goes to All branches.
+  await t.click(t.d.getElementById('graphBranchBtn')); await t.click(t.d.querySelector('[data-act="graphScope"][data-all="0"]'))
+  n = t.calls.length
+  await t.click(t.pick()); await t.click(t.opts()[1])
+  check(t.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::orca-plugin' && t.after(n, 'scm.log').at(-1)?.[1].all === true && t.d.querySelector('.g-branch-label')?.textContent === 'All branches', 'D44: a pick of a repo shows its whole history: ' + JSON.stringify(t.after(n, 'scm.log').at(-1)?.[1]))
+
+  // Open Commit Graph brings the open tab back to the panel's repo.
+  n = t.calls.length
+  await t.post('scm.graphShow', { workspaceId: 'w2', id: 'w2' })
+  check(t.pick()?.textContent === 'orca-plugin' && !t.after(n, 'scm.log').length, 'Open Commit Graph of another workspace is ignored')
+  await t.post('scm.graphShow', { workspaceId: 'w1', id: 'w1' })
+  check(t.pick()?.textContent === 'demo' && t.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1' && !t.after(n, 'scm.setActiveRepo').length, 'D44: Open Commit Graph shows the repo of the panel in the open tab')
+  n = t.calls.length
+  await t.post('scm.graphShow', { workspaceId: 'w1', id: 'w1' })
+  check(!t.after(n, 'scm.log').length, 'Open Commit Graph for the repo the tab shows leaves the tab as it is')
   t.w.close()
 
   // The one Commit Graph tab of a workspace: its stub holds the workspace's own id and no repo name.
@@ -1402,8 +1413,8 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check(g.after(0, 'scm.log').at(-1)?.[1].workspaceId === 'w1::orca-plugin' && g.d.querySelector('.g-row')?.textContent.includes('In w1::orca-plugin'), 'a workspace graph tab shows the graph of the active repo')
   n = g.calls.length
   g.worker.active = 'tmp/orca'
-  await g.post('scm.activeRepoChanged', { workspaceId: 'w1', active: 'tmp/orca', id: 'w1::tmp/orca' })
-  check(g.pick()?.textContent === 'orca' && g.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca' && g.d.querySelector('.g-row')?.textContent.includes('In w1::tmp/orca'), 'after a change of the active repo the workspace graph tab shows the new repo')
+  await g.post('scm.graphShow', { workspaceId: 'w1', id: 'w1::tmp/orca' })
+  check(g.pick()?.textContent === 'orca' && g.after(n, 'scm.log').at(-1)?.[1].workspaceId === 'w1::tmp/orca' && g.d.querySelector('.g-row')?.textContent.includes('In w1::tmp/orca'), 'after Open Commit Graph with another active repo the workspace graph tab shows that repo')
   check(g.after(0, 'scm.log').every(([, i]) => i.all === true) && g.d.querySelector('.g-branch-label')?.textContent === 'All branches', 'the tab shows all branches as its stub asks')
   n = g.calls.length
   await g.open(wsStub(false))
@@ -1497,21 +1508,21 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
     check(wl?.workspaceId === 'w1' && !wl.refs && wl.all === true && rowsN() === 3 && count() === 'All branches · 3 commits', 'D37: All branches in the branches menu shows the whole graph again: ' + JSON.stringify(wl) + ' ' + count())
     await x.click(x.pick())
     check(x.opts()[0].querySelector('.ck').textContent === '✓' && !x.opts()[1].querySelector('.ck').textContent, 'the check mark follows back to the repo row')
-    // A detached worktree of another repo: that repo becomes the active one, as a pick of its repo row does, and the
-    // graph is filtered to the hash of its HEAD.
+    // A detached worktree of another repo: the graph shows that repo, filtered to the hash of its HEAD; the active repo
+    // stays (D44).
     m = x.calls.length
     await x.click(x.opts()[3])
     wl = x.after(m, 'scm.log').at(-1)?.[1]
-    check(x.after(m, 'scm.setActiveRepo')[0]?.[1].workspaceId === 'w1::orca-plugin' && wl?.workspaceId === 'w1::orca-plugin' && JSON.stringify(wl.refs) === '["ccccccc"]', 'a detached worktree of another repo: its repo is picked and the graph shows its HEAD: ' + JSON.stringify(wl))
+    check(!x.after(m, 'scm.setActiveRepo').length && x.worker.active === '' && wl?.workspaceId === 'w1::orca-plugin' && JSON.stringify(wl.refs) === '["ccccccc"]', 'D44: a detached worktree of another repo: the graph shows its HEAD in its repo, and the active repo stays: ' + JSON.stringify(wl))
     check(x.pick()?.textContent === 'orca-plugin' && count() === 'Worktree hot · detached @ccccccc · 1 commit', 'the line names the detached worktree: ' + count())
     await x.click(x.pick())
     check(x.opts()[3].getAttribute('aria-selected') === 'true' && !x.opts()[2].querySelector('.ck').textContent, 'the detached worktree row has the check mark')
     await x.key(x.d.activeElement, 'Escape')
-    // A pick of a worktree in the panel reaches the tab as the worker's post.
+    // Open Commit Graph while the panel is on a worktree: the tab shows that worktree's folder.
     m = x.calls.length
-    await x.post('scm.activeRepoChanged', { workspaceId: 'w1', active: 'orca-plugin@hot', id: 'w1::orca-plugin@hot' })
-    check(x.after(m, 'scm.log').at(-1)?.[1].workspaceId === 'w1::orca-plugin@hot' && x.pick()?.textContent === 'orca-plugin' && !x.after(m, 'scm.setActiveRepo').length, 'a worktree picked in the panel shows in the tab, and nothing is sent back')
-    check(!x.after(m, 'scm.log').at(-1)?.[1].refs && count() === 'All branches · 3 commits', 'a pick in the panel is a real switch: the worktree filter of the tab is dropped: ' + count())
+    await x.post('scm.graphShow', { workspaceId: 'w1', id: 'w1::orca-plugin@hot' })
+    check(x.after(m, 'scm.log').at(-1)?.[1].workspaceId === 'w1::orca-plugin@hot' && x.pick()?.textContent === 'orca-plugin' && !x.after(m, 'scm.setActiveRepo').length, 'Open Commit Graph shows the worktree picked in the panel, and nothing is sent back')
+    check(!x.after(m, 'scm.log').at(-1)?.[1].refs && count() === 'All branches · 3 commits', 'the worktree filter of the tab is dropped: ' + count())
     await x.click(x.pick())
     check(x.opts()[3].getAttribute('aria-selected') === 'true', 'the tab\'s select marks the worktree picked in the panel')
     x.w.close()
