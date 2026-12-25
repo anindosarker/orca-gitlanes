@@ -2,6 +2,11 @@
 
 All notable changes are listed here.
 
+## [Unreleased]
+
+### Changed
+- **Status Bar Button on the Right**: the `GitLanes` button sits in the right group of Orca's status bar, beside the items of other plugins, not at the far left. GitLanes again needs Orca 1.4.274 or later, not 1.4.300.
+
 ## [2.2.0] - 2026-12-25
 
 ### Added
