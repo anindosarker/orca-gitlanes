@@ -1681,7 +1681,7 @@ function graphLaneSVG(g) {
   for (const t of g.top || []) s += seg(t.from, t.to, t.color, 0, mid)
   for (const b of g.bottom || []) s += seg(b.from, b.to, b.color, mid, H)
   const col = GRAPH_COLORS[(g.color || 0) % GRAPH_COLORS.length]
-  s += `<circle cx="${x(g.lane || 0)}" cy="${mid}" r="3.4" fill="${col}"/></svg>`
+  s += `<circle cx="${x(g.lane || 0)}" cy="${mid}" r="3.4" fill="${col}" stroke="none"/></svg>`
   return s
 }
 
