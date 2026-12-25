@@ -361,6 +361,44 @@ test('scm.repos says truncated when the scan stops at 50 repos', async () => {
   }
 })
 
+test('the graph requests read the repo their id names and leave the active repo; Open Commit Graph posts the active one', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'scm-graph-pick-'))
+  try {
+    const ws = join(base, 'ws')
+    nestedRepo(ws, 'main')
+    nestedRepo(join(ws, 'sub'), 'trunk')
+    nestedRepo(join(ws, 'other'), 'dev')
+    const worker = await mountWorker(main, { host: activeHost(ws) })
+    await worker.request('scm.setActiveRepo', { workspaceId: 'w1::sub' })
+    const changes = () => worker.posts.filter((p) => p.event === 'scm.activeRepoChanged').length
+    const before = changes()
+
+    // The Commit Graph tab shows `other` while the panel is on `sub` (D44): log, search, details and file diff.
+    const id = 'w1::other'
+    const head = sh(join(ws, 'other'), 'rev-parse', 'HEAD').trim()
+    const log = await worker.request('scm.log', { workspaceId: id, limit: 10, skip: 0, all: true, worktrees: true })
+    assert.deepEqual(log.commits.map((c) => c.hash), [head])
+    assert.ok(log.commits[0]!.refs.includes('HEAD -> dev'), log.commits[0]!.refs.join())
+    const found = await worker.request('scm.searchCommits', { workspaceId: id, query: '#' + head.slice(0, 7), limit: 10 })
+    assert.deepEqual(found.items.map((c) => c.hash), [head])
+    assert.equal((await worker.request('scm.commitInfo', { workspaceId: id, hash: head })).hash, head)
+    assert.ok(Array.isArray((await worker.request('scm.commitFiles', { workspaceId: id, hash: head })).files))
+    assert.equal((await worker.request('scm.activeRepo', { workspaceId: 'w1' })).id, 'w1::sub')
+    assert.equal(changes(), before)
+
+    // Open Commit Graph names the active repo for a tab that is open on another one.
+    const shows = () => worker.posts.filter((p) => p.event === 'scm.graphShow').map((p) => p.payload)
+    assert.deepEqual(shows(), [])
+    await worker.command('openGraph')
+    assert.deepEqual(shows(), [{ workspaceId: 'w1', id: 'w1::sub' }])
+    await worker.request('scm.graphOpen', { workspaceId: 'w1::other' })
+    assert.deepEqual(shows().at(-1), { workspaceId: 'w1', id: 'w1::other' })
+    await worker.deactivate()
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
 test('the command openGraph falls back to the workspace folder when the active repo is gone', async () => {
   const base = mkdtempSync(join(tmpdir(), 'scm-nested-'))
   try {

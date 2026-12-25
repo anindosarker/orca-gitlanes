@@ -589,7 +589,8 @@ const freshAtlas = () => ({
   graphDetailsClosed: true,
   // The commit of the graph row that had the keyboard focus last: with no selected commit it is the row in the Tab order.
   graphFocusHash: null,
-  // The repo the Commit Graph tab shows: the active repo of its workspace (`scm.activeRepo`), which it follows.
+  // The repo the Commit Graph tab shows, `graphRepoId`: the active repo of its workspace when it opens (`scm.activeRepo`,
+  // `graphRepo`), then the repo picked in the tab (D44).
   graphRepo: null, graphRepoId: null, graphRepoOpen: false, graphRepoFocus: 0,
   // The linked worktrees of each repo of the workspace, by repo path (`scm.repos` with `worktrees: true`), for the select (D33).
   graphRepoWts: {},
@@ -695,8 +696,9 @@ function relTime(ts) {
 }
 
 /**
- * The repo id the tab works on. A Commit Graph tab follows the active repo of its workspace (the stub's repo until the
- * worker answers); diff, blame and file history tabs keep the repo of their stub.
+ * The repo id the tab works on, sent with each request. A Commit Graph tab has its own (the stub's repo until the worker
+ * answers with the active one, then the one picked in the tab, D44); diff, blame and file history tabs keep the repo of
+ * their stub.
  */
 function tabRepoId() {
   return (state.stub && state.stub.kind === 'graph' && state.graphRepoId) || state.stub.workspaceId
@@ -2516,9 +2518,9 @@ async function loadGraphRefs(token) {
 }
 
 /* ---------- the repo of the Commit Graph tab ----------
-   The worker stores one active repo per workspace. The tab shows it, and follows it: a pick in the sidebar's select (or
-   another tab's) reaches the tab as `scm.activeRepoChanged`, and a pick in the tab's select goes to the worker, which
-   tells the sidebar. */
+   The worker stores one active repo per workspace, the panel's. The tab opens on it, and Open Commit Graph brings an open
+   tab back to it (`scm.graphShow`). A pick in the tab's select changes only the tab, and a later switch in the panel does
+   not change the tab (D44). */
 async function loadGraphRepo(token) {
   try {
     const r = await orca.plugin.request('scm.activeRepo', { workspaceId: state.stub.workspaceId })
@@ -2531,7 +2533,7 @@ async function loadGraphRepo(token) {
 }
 /**
  * Reads the linked worktrees of each repo of the workspace (`scm.repos` with `worktrees: true`, no `git status`), for
- * the rows of the select (D33); a change is drawn. The list of repos and the active repo stay those of `scm.activeRepo`.
+ * the rows of the select (D33); a change is drawn. The list of repos stays that of `scm.activeRepo`.
  */
 async function loadGraphWorktrees() {
   const ws = state.graphRepo && state.graphRepo.workspaceId
@@ -2582,7 +2584,6 @@ function showWholeGraph() {
   graphFromTop()
   loadGraphData(state.token)
 }
-/** Reads the active repo again (the tab came back into view, or the stored repo changed) and follows it. */
 /** Opening the list reads the repos again, so a repo made since the tab opened is in it. */
 async function recheckGraphRepoList() {
   try {
@@ -2594,41 +2595,46 @@ async function recheckGraphRepoList() {
   // A worktree made or removed since the tab opened shows too.
   loadGraphWorktrees()
 }
-async function recheckGraphRepo() {
+/**
+ * Reads the repos again (the tab came back into view). The tab keeps its repo (D44); it takes the active repo only when
+ * it had none to show or its own is gone, or with `follow` (Open Commit Graph named a repo the list does not have yet).
+ */
+async function recheckGraphRepo(follow) {
   if (!state.stub || state.stub.kind !== 'graph') return
   try {
     const r = await orca.plugin.request('scm.activeRepo', { workspaceId: state.stub.workspaceId })
     if (!state.stub || state.stub.kind !== 'graph' || !r || typeof r.id !== 'string' || !Array.isArray(r.repos)) return
     // A repo made since the tab said the folder has none: the tab leaves that state and reads the graph.
     const hadNone = graphNoRepo()
+    const own = tabRepoId()
+    const has = r.repos.some((e) => e.id === own) || Object.values(state.graphRepoWts).some((l) => l.some((w) => w.id === own))
     state.graphRepo = r
     loadGraphWorktrees()
-    switchGraphRepo(r.id, hadNone && r.repos.length > 0)
+    if (follow || hadNone || !has) switchGraphRepo(r.id, hadNone && r.repos.length > 0)
+    else render()
   } catch (e) { /* best effort */ }
 }
-async function pickGraphRepo(id) {
+/** A pick in the tab's select changes only the graph (D44): the active repo stays, so the panel does not change. */
+function pickGraphRepo(id) {
   const row = graphRepos().find((x) => x.entry.id === id)
   closeGraphRepo(true)
   if (!row) return
   // The row the tab shows (the repo row while a worktree filters the graph): the whole graph again (D37).
   if (id === tabRepoId()) { if (state.graphWt) showWholeGraph(); return }
-  // D37: a worktree pick filters the graph to that worktree's branch; the active repo stays, so the panel does not
-  // change. A worktree of another repo makes that repo the active one first, as a pick of its repo row does.
+  // D37: a worktree pick filters the graph to that worktree's branch, in the history of the worktree's own repo.
   const wt = row.kind === 'wt' ? row.entry : null
-  const shown = graphShownRow()
-  if (wt && shown && shown.repo.id === row.repo.id) {
+  if (wt) {
     if (state.graphWt && state.graphWt.id === id) return
+    const shown = graphShownRow()
+    if (!shown || shown.repo.id !== row.repo.id) { switchGraphRepo(row.repo.id, true, wt); return }
     setGraphWt(wt)
     graphFromTop()
     loadGraphData(state.token)
     return
   }
-  const target = wt ? row.repo.id : id
-  try {
-    const r = await orca.plugin.request('scm.setActiveRepo', { workspaceId: target })
-    if (r && Array.isArray(r.repos)) state.graphRepo = r
-    switchGraphRepo(r && typeof r.id === 'string' ? r.id : target, !!wt, wt)
-  } catch (e) { toast(errText(e), true) }
+  // A repo row: its whole history.
+  state.graphAll = true
+  switchGraphRepo(id)
 }
 function openGraphRepo() {
   const list = graphRepos()
@@ -2817,19 +2823,17 @@ document.addEventListener('mousedown', (e) => {
   if (state.graphMenu && !(e.target.closest && e.target.closest('#graphBranchMenu, #graphSettingsMenu, #graphBranchBtn, #graphSettingsBtn'))) closeGraphMenu(false)
 }, true)
 if (orca.plugin && typeof orca.plugin.on === 'function') {
-  orca.plugin.on('scm.activeRepoChanged', (p) => {
+  // Open Commit Graph (the panel, the command, the status bar button) shows the panel's repo in the open tab (D44). A tab
+  // that shows it already stays as it is.
+  orca.plugin.on('scm.graphShow', (p) => {
     if (!p || typeof p.id !== 'string' || !state.stub || state.stub.kind !== 'graph' || !state.graphRepo || p.workspaceId !== state.graphRepo.workspaceId) return
     // A repo the tab's list does not have yet: the list is read again with it.
-    if (!graphRepoRows().some((row) => row.entry.id === p.id)) { recheckGraphRepo(); return }
-    state.graphRepo = Object.assign({}, state.graphRepo, { active: p.active, id: p.id })
+    if (!graphRepoRows().some((row) => row.entry.id === p.id)) { recheckGraphRepo(true); return }
     if (state.graphRepoOpen) state.graphRepoOpen = false
     switchGraphRepo(p.id)
   })
 }
-// Should a post miss the tab, the stored repo (written by the worker) and coming back into view catch it up.
-if (orca.storage && typeof orca.storage.onDidChange === 'function') {
-  orca.storage.onDidChange((c) => { if (c && typeof c.key === 'string' && state.graphRepo && c.key === 'active:' + state.graphRepo.workspaceId) recheckGraphRepo() })
-}
+// Coming back into view reads the list of repos again; the tab keeps its repo.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.graphRepo) recheckGraphRepo() })
 
 /** One page of the list: `{ commits, lanes, full }`, where `full` says the page holds all it asked for. */
