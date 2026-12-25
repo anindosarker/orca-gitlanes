@@ -2,7 +2,7 @@
 
 All notable changes are listed here.
 
-## [Unreleased]
+## [2.3.0] - 2026-12-25
 
 ### Changed
 - **Graph Picks Change Only the Graph**: a pick of a repository in the repo select of the Commit Graph tab shows its whole history there, and a pick of a worktree shows the history of its repository filtered to that worktree, also when it belongs to another repository; the panel keeps its repository, where such a pick switched both before. A switch in the panel no longer changes an open Commit Graph tab, and `GitLanes: Open Commit Graph` (the panel button, the status bar button and the command) shows the panel's repository in it. A pick in the panel's repo select stays a real switch.
