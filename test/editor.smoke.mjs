@@ -1820,6 +1820,9 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check([HASH, H2, H3].every((h) => cells(h).join() === 'g-cell-graph,g-cell-refs,g-sub'), 'each row has the cells graph, labels, message in this order: ' + cells(HASH).join())
   const graphWidths = [...d.querySelectorAll('.g-cell-graph, .g-hgraph')].map((c) => c.style.width)
   check(graphWidths.length === commits.length + 1 && graphWidths.every((w) => w === '54px'), 'the graph cells of a 1-lane row and a 4-lane row have the width of 4 lanes, 54px: ' + [...new Set(graphWidths)].join())
+  const dots = [...d.querySelectorAll('.g-row .g-cell-graph svg.g-lane circle')]
+  check(dots.length === commits.length && dots.every((c) => c.getAttribute('stroke') === 'none' && c.getAttribute('fill')),
+    'the dot of each row is a filled circle with no border (D42): ' + dots[0]?.outerHTML)
   const icon = (c) => c.querySelector('svg.g-ico')?.dataset.icon
   const [cMain, cLocal, cRemote, cTag] = chipsOf(HASH)
   check(new Set([icon(cLocal), icon(cRemote), icon(cTag)]).size === 3 && icon(cRemote) === 'remote' && icon(cTag) === 'tag' && icon(cLocal) === 'branch',
