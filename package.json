@@ -1,6 +1,6 @@
 {
   "name": "gitlanes",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "private": true,
   "description": "GitLens-style Source Control, Commit Graph, File History, Line Blame, Search & Compare, and GitHub Pull Requests for Orca.",
   "keywords": [

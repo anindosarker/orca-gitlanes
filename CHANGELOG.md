@@ -2,7 +2,7 @@
 
 All notable changes are listed here.
 
-## [Unreleased]
+## [2.3.2] - 2026-12-28
 
 ### Fixed
 - **All Twelve Lane Colors**: the graph lanes use all twelve colors that 2.2.1 brought; the last four never showed, because the lanes started again after eight.
