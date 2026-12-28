@@ -1844,13 +1844,29 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   check([cLocal, cRemote, cTag].every((c) => /(^|;)\s*--lc:\s*#00d90a/i.test(c.getAttribute('style')) && c.classList.contains('lc')),
     'the chips of the row on the lane with color index 2 have the color GRAPH_COLORS[2] #00d90a: ' + cLocal.getAttribute('style'))
   check(cMain.classList.contains('head') && !cMain.classList.contains('lc') && !cMain.getAttribute('style'), 'the chip of the current branch has the class of the head mark')
-  // D20: the lane colors are light, so the chip text on a light theme is a darker shade of the lane, in both layouts.
+  // The chip text is the lane color mixed with white, and with black on a light theme (D20), in both layouts.
   const css = d.querySelector('style').textContent
   const lightCss = css.slice(css.indexOf('@media (prefers-color-scheme: light)', css.indexOf('.g-badge.lc')))
-  check(/\.g-badge\.lc \{ border-color: var\(--lc\); color: var\(--lc\); \}/.test(css) &&
-    /^@media \(prefers-color-scheme: light\) \{[^@]*\.g-badge\.lc \{[^}]*color: color-mix\(in srgb, var\(--lc\) 55%, #000\)/.test(lightCss) &&
+  const darkMix = /\.g-badge\.lc \{ border-color: var\(--lc\); color: color-mix\(in srgb, var\(--lc\) (\d+)%, #fff\); \}/.exec(css.slice(0, css.length - lightCss.length))
+  const lightMix = /^@media \(prefers-color-scheme: light\) \{[^@]*\.g-badge\.lc \{ border-color: var\(--lc\); color: color-mix\(in srgb, var\(--lc\) (\d+)%, #000\); \}/.exec(lightCss)
+  check(darkMix?.[1] === '50' && lightMix?.[1] === '48' &&
     /^@media \(prefers-color-scheme: light\) \{[^@]*\.g-badge\.filled \{ background: #2563eb;[^}]*color: #fff/.test(lightCss),
-    'a lane chip takes its color from --lc, and on a light theme its text and the head chip are darker: ' + lightCss.slice(0, 80))
+    'the text of a lane chip is 50% of --lc with white, on a light theme 48% with black, its border is --lc, and the head chip is darker on a light theme: ' + lightCss.slice(0, 80))
+  // WCAG contrast of the chip text on the chip: --hover over the page background, which the page mixes from Orca's card and text colors.
+  const hoverPct = Number([...html.matchAll(/--hover: color-mix\(in srgb, var\(--orca-foreground\) (\d+)%, transparent\)/g)].at(-1)[1])
+  const cardPct = Number(/:root:root \{ --orca-background: color-mix\(in srgb, var\(--orca-card\) (\d+)%, var\(--orca-foreground\)\)/.exec(html)[1])
+  const rgb = (x) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16))
+  const mix = (a, b, pct) => a.map((v, i) => (v * pct + b[i] * (100 - pct)) / 100)
+  const lum = (c) => c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0)
+  const contrast = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+  const laneColors = /const GRAPH_COLORS = \[([^\]]*)\]/.exec(html)[1].match(/#[0-9a-f]{6}/g)
+  const low = []
+  for (const [theme, card, fg, end, pct] of [['dark', '#171717', '#f0f0f0', '#ffffff', darkMix?.[1]], ['light', '#ffffff', '#0a0a0a', '#000000', lightMix?.[1]]])
+    for (const c of laneColors) {
+      const r = contrast(mix(rgb(c), rgb(end), Number(pct)), mix(rgb(fg), mix(rgb(card), rgb(fg), cardPct), hoverPct))
+      if (!(r >= 4.5)) low.push(`${theme} ${c} ${r.toFixed(2)}`)
+    }
+  check(laneColors.length === 12 && !low.length, 'the text of a chip in each of the 12 lane colors has a contrast of 4.5 or more on both themes: ' + low.join(', '))
   check(refCell(H2).children.length === 0 && refCell(H2).style.width === refCell(HASH).style.width && row(H2).children[2].classList.contains('g-sub') &&
     row(H2).querySelector('.g-cell-graph').style.width === row(HASH).querySelector('.g-cell-graph').style.width,
     'a row with no label has an empty labels cell of the same width, so its message starts at the same place')
@@ -2596,6 +2612,48 @@ const stub = (path) => JSON.stringify({ v: 1, workspaceId: 'w1', hash: HASH, pat
   await t.click('#graphSettingsBtn'); await settle()
   check(t.d.querySelector('#graphSettingsMenu [data-lang="en"]')?.getAttribute('aria-checked') === 'true' && t.d.querySelector('#graphSettingsMenu [data-layout="message"]')?.getAttribute('aria-checked') === 'true',
     'with uiLanguage en the Settings menu checks English and the grouped layout')
+  t.w.close()
+}
+
+// ---- GitLanes: the graph says Loading… until the first answer of the worker ----
+{
+  const EMPTY = 'No commits match this query.'
+  const held = (repos, commits) => {
+    let answer
+    const gate = new Promise((r) => { answer = r })
+    const t = mount({
+      extra: {
+        'scm.activeRepo': async () => { await tick(); return { workspaceId: 'w1', active: '', id: 'w1', repos, truncated: false } },
+        'scm.log': async () => { await gate; return { commits, graph: commits.map(() => ({ lane: 0, color: 0, top: [], bottom: [], width: 1 })) } }
+      }
+    })
+    // Every note the page draws, also one that the next render replaces at once.
+    const notes = []
+    new t.w.MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.querySelectorAll) notes.push(...[...n.querySelectorAll('.graph-list .note')].map((x) => x.textContent)) })
+      .observe(t.d.getElementById('app'), { childList: true })
+    return Object.assign(t, { notes, answer: async () => { answer(); await tick(); await tick() } })
+  }
+  const ONE = [{ id: 'w1', path: '', name: 'demo', isRoot: true }]
+  const stubText = JSON.stringify({ v: 1, workspaceId: 'w1', kind: 'graph', all: true })
+  const note = (t) => t.d.querySelector('.note')?.textContent
+
+  let t = held(ONE, [{ hash: HASH, short: 'aaaaaaa', author: 'Ada', date: '1 hour ago', refs: [], parents: [], subject: 'First' }])
+  await t.open(stubText); await tick()
+  check(t.calls.some(([c]) => c === 'scm.log') && note(t) === 'Loading…', 'with scm.log held back the graph shows Loading…: ' + note(t))
+  await t.answer()
+  check(t.d.querySelectorAll('.g-row').length === 1 && t.notes.length > 1 && t.notes.every((x) => x === 'Loading…'), 'before the first commits the graph shows only Loading…: ' + t.notes.join('|'))
+  t.w.close()
+
+  t = held(ONE, [])
+  await t.open(stubText); await tick()
+  check(!t.notes.includes(EMPTY), 'a repo with no commits shows no empty note before the answer: ' + t.notes.join('|'))
+  await t.answer()
+  check(note(t) === EMPTY, 'an answer with no commits shows the empty note: ' + note(t))
+  t.w.close()
+
+  t = held([], [])
+  await t.open(stubText); await tick()
+  check(note(t) === 'No Git repository in this folder.' && !t.notes.includes(EMPTY), 'a folder with no repo shows its own note: ' + note(t) + ' / ' + t.notes.join('|'))
   t.w.close()
 }
 
