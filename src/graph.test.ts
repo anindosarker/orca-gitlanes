@@ -1,4 +1,5 @@
 // Graph lane layout: a straight line, then a merge with a side branch.
+import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { layoutGraph } from './graph'
 
@@ -36,4 +37,13 @@ test('opens a lane for a merge parent and closes it where the branches meet', ()
   assert.equal(rows[3].width, 1)
   // The side branch keeps its own colour for its whole run.
   assert.notEqual(rows[0].bottom[1].color, rows[0].bottom[0].color)
+})
+
+test('the lanes take every color of the page lists, then start again', () => {
+  const lists = [['../editor/atlas-view.html', 'GRAPH_COLORS'], ['../panel/index.html', 'LANE_COLORS']].map(([file, name]) =>
+    new RegExp(`const ${name} = \\[([^\\]]*)\\]`).exec(readFileSync(new URL(file!, import.meta.url), 'utf8'))![1]!.split(',').length)
+  assert.deepEqual(lists, [12, 12])
+  const tips = Array.from({ length: 13 }, (_, i) => ({ hash: `tip${i}`, parents: ['base'] }))
+  const colors = layoutGraph([...tips, { hash: 'base', parents: [] }]).slice(0, 13).map((r) => r.color)
+  assert.deepEqual(colors, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0])
 })
