@@ -2327,8 +2327,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         `--format=${LOG_FORMAT}`,
         // Full ref names, so the kind of each label is read from its prefix; parseLog prints them short again.
         '--decorate=full',
-        // Children before parents, which the lane layout depends on.
-        '--topo-order',
+        // The newest first across all branches, and children before parents, which the lane layout depends on.
+        '--date-order',
         ...revisions,
         '--'
       ],
