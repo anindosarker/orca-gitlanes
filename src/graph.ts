@@ -1,5 +1,5 @@
 // Lane layout for the commit graph. Pure: the worker computes it so it can be tested without a UI.
-// Commits must arrive children-before-parents (`git log --topo-order`).
+// Commits must arrive children-before-parents (`git log --date-order`).
 import type { ScmGraphRow } from 'orca'
 
 /** How many lane colours the panel's palette cycles through. */

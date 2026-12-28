@@ -6,6 +6,7 @@ All notable changes are listed here.
 
 ### Fixed
 - **Sidebar Graph Lines Join**: the lane lines of the Graph section in the panel run from commit to commit with no gap; they stopped 6 px short between every two rows.
+- **Commits in Date Order**: the Commit Graph tab and the Graph section of the panel list the commits of all branches by date, the newest first, with each parent below its children; they showed all commits of one branch before those of the next, so older commits stood above newer ones ([#1](https://github.com/anindosarker/orca-gitlanes/issues/1)).
 
 ## [2.3.0] - 2026-12-25
 

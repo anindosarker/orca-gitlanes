@@ -751,11 +751,11 @@ function bigRepo(dir: string, count: number) {
   sh(dir, 'checkout', '-q', '-f', 'main')
 }
 
-test('scm.log pages past its cap of 500: skip 500 and limit 120 give commits 501 to 620 in topo order, with the lanes of the whole list', async () => {
+test('scm.log pages past its cap of 500: skip 500 and limit 120 give commits 501 to 620 in date order, with the lanes of the whole list', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'scm-page-'))
   try {
     bigRepo(dir, 700)
-    const full = sh(dir, 'log', '--topo-order', '--all', '--format=%H %P').trim().split('\n').map((l) => {
+    const full = sh(dir, 'log', '--date-order', '--all', '--format=%H %P').trim().split('\n').map((l) => {
       const [hash, ...parents] = l.split(' ')
       return { hash, parents }
     })
@@ -775,6 +775,43 @@ test('scm.log pages past its cap of 500: skip 500 and limit 120 give commits 501
     const found = await worker.request('scm.searchCommits', { workspaceId: 'w1', query: 'commit', limit: 120, skip: 500 })
     assert.deepEqual(found.items.map((c) => c.hash), hits.slice(500, 620))
     assert.equal(found.hasMore, true)
+    await worker.deactivate()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('scm.log lists the commits of all branches by date, each parent below its children, and its pages fit together', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'scm-order-'))
+  try {
+    sh(dir, 'init', '-q', '-b', 'main')
+    const commit = (subject: string, hour: string) => {
+      const date = `2026-01-01T${hour}:00:00Z`
+      execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', subject],
+        { cwd: dir, env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } })
+    }
+    commit('base', '01')
+    sh(dir, 'switch', '-q', '-c', 'a')
+    commit('a-old', '02')
+    sh(dir, 'switch', '-q', '-c', 'b', 'main')
+    commit('b-mid', '03')
+    commit('b-new', '05')
+    sh(dir, 'switch', '-q', 'a')
+    commit('a-new', '06')
+    const worker = await mountWorker(main, { host: activeHost(dir) })
+    const log = (limit: number, skip: number, input: { all: boolean; refs?: string[] } = { all: true }) =>
+      worker.request('scm.log', { workspaceId: 'w1', limit, skip, ...input })
+
+    const byDate = ['a-new', 'b-new', 'b-mid', 'a-old', 'base']
+    const whole = await log(30, 0)
+    assert.deepEqual(whole.commits.map((c) => c.subject), byDate)
+    assert.deepEqual((await log(30, 0, { all: false, refs: ['a', 'b'] })).commits.map((c) => c.subject), byDate)
+    const place = new Map(whole.commits.map((c, i) => [c.hash, i]))
+    whole.commits.forEach((c, i) => c.parents.forEach((p) => assert.ok(place.get(p)! > i, `${c.subject} stands below its parent`)))
+
+    const pages = [await log(2, 0), await log(3, 2)]
+    assert.deepEqual(pages.flatMap((p) => p.commits), whole.commits)
+    assert.deepEqual(pages.flatMap((p) => p.graph), whole.graph)
     await worker.deactivate()
   } finally {
     rmSync(dir, { recursive: true, force: true })
