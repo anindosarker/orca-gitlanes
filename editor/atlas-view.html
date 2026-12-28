@@ -429,8 +429,8 @@
   .g-badge.remote { border-color: #a78bfa; color: #c4b5fd; }
   .g-badge.tag { border-color: #d19a66; color: #e5c07b; }
   .g-badge.other { border-style: dashed; color: var(--dim); }
-  /* A chip in the color of its row's lane (--lc). Some lane colors are light, so on a light theme the text is darker. */
-  .g-badge.lc { border-color: var(--lc); color: var(--lc); }
+  /* A chip in the color of its row's lane (--lc). The text is half lane color, half white (a bit more than half black on a light theme), so each lane color is readable. */
+  .g-badge.lc { border-color: var(--lc); color: color-mix(in srgb, var(--lc) 50%, #fff); }
   /* D26: the current branch is a filled chip; a linked worktree with a detached HEAD has a chip of its own, in the dim color. */
   .g-badge.filled { background: #3b82f6; border-color: #3b82f6; color: #fff; }
   .g-badge.worktree { border-color: var(--dim); color: var(--dim); }
@@ -438,7 +438,7 @@
     .g-badge.filled { background: #2563eb; border-color: #2563eb; color: #fff; }
     .g-badge.remote { border-color: #8b5cf6; color: #6d28d9; }
     .g-badge.tag { border-color: #b7791f; color: #8a5a12; }
-    .g-badge.lc { border-color: var(--lc); color: color-mix(in srgb, var(--lc) 55%, #000); }
+    .g-badge.lc { border-color: var(--lc); color: color-mix(in srgb, var(--lc) 48%, #000); }
   }
   /* A branch checked out in a linked worktree (D26): the worktree icon on the left, a thin divider in the chip's color,
      then the branch icon and name. The name is cut with "…"; the worktree part always shows. */
@@ -1748,8 +1748,8 @@ const LABEL_ICON_OF = { head: 'branch', local: 'branch', remote: 'remote', tag: 
 /** The color of the lane of a row, for its chips; a search result has no lanes. */
 const graphRowColor = (idx) => { const g = state.graphLanes[idx]; return g ? GRAPH_COLORS[(g.color || 0) % GRAPH_COLORS.length] : '' }
 /**
- * A chip: the icon of its kind and its name; the border and the text in the color of its row's lane, --lc (the current
- * branch keeps its mark). On a light theme the CSS of `.g-badge.lc` makes the text darker than the lane.
+ * A chip: the icon of its kind and its name; the border in the color of its row's lane, --lc (the current branch keeps
+ * its mark). The CSS of `.g-badge.lc` mixes the text from --lc: lighter than the lane, darker on a light theme.
  */
 function graphChipHTML(l, tag = 'span', color = '') {
   const icon = LABEL_ICON_OF[l.kind] || 'ref'
@@ -2139,7 +2139,8 @@ function graphPageHTML() {
     `</div><div class="graph-split${showDetails ? '' : ' details-closed'}"><div class="graph-list${listCls}"${listAttr}>` +
     (state.graphCommits.length ? graphCountHTML() : '') + graphHeadHTML(graphW) + `<div class="graph-pane">`
 
-  if (state.graphLoading && !state.graphCommits.length) {
+  // Before the first answer there is no list scope yet, and `graphLoading` is still false while the tab reads its repo.
+  if ((state.graphLoading || !state.graphListScope) && !state.graphCommits.length) {
     h += `<div class="note">${esc(tr('Loading…'))}</div>`
   } else if (!state.graphCommits.length) {
     h += `<div class="note">${esc(tr('No commits match this query.'))}</div>`

@@ -6,6 +6,8 @@ All notable changes are listed here.
 
 ### Fixed
 - **All Twelve Lane Colors**: the graph lanes use all twelve colors that 2.2.1 brought; the last four never showed, because the lanes started again after eight.
+- **Readable Lane Chips**: the text of a branch or tag chip in the Commit Graph is a lighter shade of its lane color, and a darker shade on a light theme; the dark lane colors, such as the violet, were hard to read.
+- **Loading Before the First Commits**: the Commit Graph shows Loading… until its first commits come; it could show "No commits match this query." for a moment.
 
 ## [2.3.1] - 2026-12-28
 
