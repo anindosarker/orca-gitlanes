@@ -2,8 +2,8 @@
 // Commits must arrive children-before-parents (`git log --date-order`).
 import type { ScmGraphRow } from 'orca'
 
-/** How many lane colours the panel's palette cycles through. */
-const COLORS = 8
+/** How many lane colours the palettes hold: `GRAPH_COLORS` of the Commit Graph tab and `LANE_COLORS` of the panel. */
+const COLORS = 12
 
 type Segment = { from: number; to: number; color: number }
 
