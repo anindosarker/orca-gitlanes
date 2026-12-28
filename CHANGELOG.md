@@ -2,7 +2,7 @@
 
 All notable changes are listed here.
 
-## [Unreleased]
+## [2.3.1] - 2026-12-28
 
 ### Fixed
 - **Sidebar Graph Lines Join**: the lane lines of the Graph section in the panel run from commit to commit with no gap; they stopped 6 px short between every two rows.
