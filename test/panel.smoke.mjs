@@ -161,6 +161,12 @@ check(d.querySelectorAll('#graph .glane').length === 2, 'graph lanes rendered on
 {
   const [first, second] = [...d.querySelectorAll('#graph .glane')]
   const dot = (g) => { const c = g.querySelector('circle'); return c.getAttribute('stroke') === 'none' ? c.getAttribute('fill') : c.getAttribute('stroke') }
+  // The lanes are as high as the row, so the lines of two rows meet: the last --row-h of the styles is the one that holds.
+  const rowH = Number([...d.querySelector('style').textContent.matchAll(/--row-h: (\d+)px/g)].at(-1)[1])
+  check(rowH === 28 && [first, second].every((g) => g.style.height === rowH + 'px' && g.getAttribute('viewBox').endsWith(' ' + rowH) && g.querySelector('circle').getAttribute('cy') === String(rowH / 2)),
+    'a graph drawing is as high as its row, with the dot in the middle: ' + [first, second].map((g) => g.style.height + ' ' + g.getAttribute('viewBox')).join(', '))
+  check(first.querySelector('path').getAttribute('d').endsWith('V' + rowH) && second.querySelector('path').getAttribute('d') === `M8 0V${rowH / 2}`,
+    'the lines go to the edges of the row: ' + [first, second].map((g) => g.querySelector('path').getAttribute('d')).join(', '))
   check(first.querySelector('path').getAttribute('stroke') === '#0085d9' && dot(first) === '#0085d9' && dot(second) === '#d9008f', 'the first lane is #0085d9 and the second #d9008f (D43): ' + [first, second].map(dot).join())
 }
 check(calls.some(([n]) => n === 'scm.log'), 'opening the Graph fetches it')
